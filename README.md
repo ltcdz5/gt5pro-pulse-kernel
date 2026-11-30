@@ -4,8 +4,8 @@
 
 English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compression for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 · build `#68` 离线优化测试版**，配套 **Pulse MemGuard v1.4.2**。
-[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r68)
+当前发布 **Pulse2 · build `#69` 高压回收优化测试版**，配套 **Pulse MemGuard v1.4.2**。
+[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r69)
 
 ---
 
@@ -18,23 +18,24 @@ English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compressio
 
 ---
 
-## #68 改了什么
+## #69 改了什么
 
-#68 以 #66 正确性维护版为基线，只改 8 个文件，做两项 reserve 优化并修复一个构建配置缺陷。已刷入真机 `boot_a` 并通过开机、Wi‑Fi、移动数据、蓝牙驱动和 Zstd 后台异步验收；压力与长期稳定性未测。
+#69 以 #68 为基线，只改 `mm/vmscan.c` 的一处回收策略：`kswapd` 的 `sc->priority < DEF_PRIORITY - 2` 时，不再把 folio 交给软件异步批次，直接走同步 store；轻压后台仍保留异步。direct reclaim / `MADV_PAGEOUT` 原本就是同步，不受影响。压缩算法、批次容量、worker 数量、启动阈值、memcg 记账和回读路径都没有改。
 
-1. reserve 私有路径同时携带 `struct mem_cgroup *`，record 销毁时直接 put，去掉每页一次 RCU + IDR 反查。
-2. record 改用 1/2/4/8/16 页五档专用 `kmem_cache`，去掉每页 `ksize()` 查询。
-3. 把异步统计变量移出 `CONFIG_MEMCOMP_DEBUG_STATS` 条件块，关闭调试统计可以正常编译。
+ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全部逐页校验：
 
-W1 三槽交叉（LZ4 同步，C/O 各三次冷启动，ARM64 QEMU TCG）：
+| 压力 | 基线 P99 | #69 P99 | 基线 P99.9 | #69 P99.9 | CPU 变化 |
+|---|---:|---:|---:|---:|---:|
+| 448 MiB + 64 MiB 文件，第一对 | 517.04 µs | **360.62 µs** | 990.75 µs | **577.04 µs** | +3.9% |
+| 448 MiB + 64 MiB 文件，第二对 | 493.52 µs | **360.98 µs** | 902.67 µs | **585.86 µs** | +5.9% |
+| 512 MiB 匿名，第一对 | 439.09 µs | **309.10 µs** | 725.86 µs | **475.76 µs** | +0.2% |
+| 512 MiB 匿名，第二对 | 364.88 µs | **320.99 µs** | 614.35 µs | **507.73 µs** | +4.6% |
 
-| 模式 | #66 CPU | #68 CPU | 变化 | #66 wall | #68 wall | 变化 |
-|---|---:|---:|---:|---:|---:|---:|
-| seq | 87.15 µs/页 | 84.84 µs/页 | **-2.66%** | 88.94 µs/页 | 86.45 µs/页 | **-2.79%** |
-| rand | 71.61 µs/页 | 69.84 µs/页 | **-2.48%** | 72.99 µs/页 | 71.22 µs/页 | **-2.42%** |
-| rewrite | 84.81 µs/页 | 84.51 µs/页 | -0.35% | 86.52 µs/页 | 86.11 µs/页 | -0.47% |
+#69 在四轮高压回读中的 `async_batches` 均为 0，基线为 2,015–2,244 批；门控确实把紧急 `kswapd` 回收转成同步。P99 降低 12–30%，P99.9 降低 17–42%，代价是高压窗口约 4–6% 的 CPU。QEMU 不是手机功耗结论。
 
-回读 P99/P99.9 无一致退化；KUnit 131 项中 126 通过、5 跳过、0 失败；`vmlinux.symvers` 与 `.config` 都和 #66 逐字节相同。
+### #68 基线
+
+#68 以 #66 正确性维护版为基线，改 8 个文件：reserve 同时携带 `struct mem_cgroup *`，record 销毁时直接 put；record 改用 1/2/4/8/16 页五档 `kmem_cache`；修复 `CONFIG_MEMCOMP_DEBUG_STATS=n` 编译。W1 三槽交叉中 seq CPU -2.66%、rand CPU -2.48%、rewrite CPU -0.35%，回读 P99/P99.9 无一致退化。
 
 ### #66 基线
 
@@ -50,7 +51,7 @@ W1 三槽交叉（LZ4 同步，C/O 各三次冷启动，ARM64 QEMU TCG）：
 |---|---|---|
 | 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8650） |
 | 异步压缩后端 | 只用 `crypto_acomp`；申请失败就不启用异步 | 仍先走 acomp，本树没有 zstd acomp 时回退到自实现的 scomp + workqueue 软件池 |
-| 异步适用回收来源 | 不区分来源 | 只有 kswapd 后台回收异步；direct reclaim、memcg 定向回收、`MADV_PAGEOUT` 同步内联 |
+| 异步适用回收来源 | 不区分来源 | 只有 kswapd 在非紧急优先级异步；`priority < DEF_PRIORITY - 2`、direct reclaim、memcg 定向回收、`MADV_PAGEOUT` 同步内联 |
 | 尾批策略 | 统一提交 | 扫描收尾且没有重叠机会的尾批直接同步存储 |
 | 软件 worker 调度 | 没有软件 worker | 绑定到发起压缩的 CPU |
 | kABI | `swap_info_struct` 新增 `memcomp_transport` 字段 | 不改结构体，按 `si->type` 用独立 transport 表，厂商模块 CRC 不变 |
@@ -79,24 +80,24 @@ W1 三槽交叉（LZ4 同步，C/O 各三次冷启动，ARM64 QEMU TCG）：
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-68.zip`。
+在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-69.zip`。
 
 - 读 `ro.boot.slot_suffix`，默认刷当前槽；
 - 检测到 OTA 已安排下次从另一槽启动时，改刷目标槽；
 - 按目标槽完整 boot 的 SHA-256 校验白名单（`.120` 原厂、Pulse1、白名单内的 Pulse2）；
-- 支持白名单内的历史 Pulse2 版本升级到 #68，重复安装 #68 时直接退出；
+- 支持白名单内的历史 Pulse2 版本升级到 #69，重复安装 #69 时直接退出；
 - 只写 `boot_a` / `boot_b`，写完回读校验。
 
 ### 手动 dd
 
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-adb push boot-pulse2-r68-full.img /data/local/tmp/
-adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r68-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
+adb push boot-pulse2-r69-full.img /data/local/tmp/
+adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r69-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
 adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 ```
 
-回读 SHA-256 应为 `0c246876ff40cf2a3c9f95e0918366c6afe5d24d17cb232c3e211eddb4f2637b` 再重启。
+回读 SHA-256 应为 `2df5d10b9a97fc948b8c8178f429ebc726663382eb09e8a33836a3b1a9de5fdd` 再重启。
 
 本机 bootloader 拒绝 `fastboot flash boot_*`（报 `Requested download size is more than max allowed`），`fastboot boot` 可用。仓库只提供 AK3 与 `dd` 两种刷入方式；回退时把备份写回同一个分区。
 
@@ -106,22 +107,22 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 
 ---
 
-## 验证记录 · #68
+## 验证记录 · #69
 
 | 项 | 结果 |
 |---|---|
-| 构建 | `#68 SMP PREEMPT Sat Nov 28 18:10:00 CST 2026`；`uname -r` 保持 `6.1.157-android14-11-o-gdb34703cc893` |
-| W1 三槽 | LZ4 同步，C/O 各三次冷启动；seq CPU -2.66%，rand CPU -2.48%，rewrite CPU -0.35%；回读 P99/P99.9 无一致退化 |
-| KUnit | x86_64 + KVM，131 项：126 通过、5 跳过、0 失败 |
-| 符号 | `vmlinux.symvers` 与 #66 逐字节相同（SHA-256 `d5d991e9…`）；三套厂商模块闸门 CRC mismatch 0 |
+| 构建 | `#69 SMP PREEMPT Mon Nov 30 19:30:00 CST 2026`；`uname -r` 保持 `6.1.157-android14-11-o-gdb34703cc893` |
+| 高压回读 | 四对反向顺序冷启动：P99 降低 12–30%，P99.9 降低 17–42%；高压 CPU +0.2% 到 +5.9% |
+| KUnit | #68 基线 x86_64 + KVM，131 项：126 通过、5 跳过、0 失败；#69 只改 vmscan 门控 |
+| 符号 | `vmlinux.symvers` 与 #68 逐字节相同（SHA-256 `d5d991e9…`）；三套厂商模块闸门 CRC mismatch 0 |
 | 证书 | 两张 OEM 公钥都在 `cert_list` 与 `Image` 内 |
-| 真机 | `dd` 写 `_a`，回读 SHA-256 `0c2468…`；真重启 `boot_completed=1`；`lsmod` 629，`wlan0`/`rmnet_data0` UP，modem `ONLINE`，ping 0% 丢包；`compressor=zstd`，`async_enabled=1` |
+| 真机 | `dd` 写 `_a`，回读 SHA-256 `2df5d10b…`；真重启 `boot_completed=1`；`lsmod` 629，`wlan0`/`rmnet_data0` UP，modem `ONLINE`；`compressor=zstd`，`async_enabled=1` |
 | 数据完整性 | 128 MiB 匿名页压出后 RSS 130,952 → 12 页，回读与稀疏回读均通过 |
 | 未覆盖 | 无应用保活、深睡、功耗、蓝牙配对和独立移动数据流量实测；无 W2/W3 压力复测 |
 
 历史 #66 真机记录：`_a` 槽 `dd` 写入并真重启 `boot_completed=1`；`wlan0`、`rmnet_data0` UP，modem `ONLINE`，`ping 223.5.5.5` 0% 丢包；`lsmod` 629；Zstd 后台异步正常。
 
-历史版本（`#29`–`#52`）的完整验证记录保留在各自的发布标签和仓库 `RELEASE-*.md` 中。
+历史版本（`#29`–`#68`）的完整验证记录保留在各自的发布标签和仓库 `RELEASE-*.md` 中。
 
 ---
 
@@ -147,6 +148,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 | `#52` | Zstd 1.6.0 |
 | `#66` | Zstd 默认负档 + 软件 worker 绑定扫描 CPU |
 | `#68` | reserve 携带 memcg 指针 + record 专用 kmem_cache；修复 `DEBUG_STATS=n` 编译；离线 W1 约 -2.5% CPU |
+| `#69` | 紧急 kswapd 回收改同步，轻压后台保留异步；四对高压回读 P99 降低 12–30% |
 
 ---
 
