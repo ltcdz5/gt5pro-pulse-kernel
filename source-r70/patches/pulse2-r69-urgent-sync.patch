@@ -1,0 +1,28 @@
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -1791,6 +1791,8 @@
+ 	struct list_head *free_folios;
+ 	struct list_head *ret_folios;
+ 	struct reclaim_stat *stat;
++	/* Urgent reclaim pays the synchronous tail to make progress now. */
++	bool urgent;
+ 	unsigned int nr_reclaimed;
+ };
+ 
+@@ -1809,7 +1811,7 @@
+ 	 * inline avoids the queue-and-wait tail without costing anything
+ 	 * elsewhere.  kswapd keeps the asynchronous path.
+ 	 */
+-	if (d->source != MEMCOMP_RECLAIM_KSWAPD)
++	if (d->source != MEMCOMP_RECLAIM_KSWAPD || d->urgent)
+ 		return false;
+ 	if (folio_nr_pages(folio) > MEMCOMP_ASYNC_PAGES)
+ 		return false;
+@@ -2043,6 +2045,7 @@
+ 		.free_folios = &free_folios,
+ 		.ret_folios = &ret_folios,
+ 		.stat = stat,
++		.urgent = sc->priority < DEF_PRIORITY - 2,
+ 	};
+ #endif
+ 

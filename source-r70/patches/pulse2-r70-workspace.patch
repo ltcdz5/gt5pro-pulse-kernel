@@ -1,0 +1,545 @@
+--- a/crypto/zstd.c
++++ b/crypto/zstd.c
+@@ -13,6 +13,7 @@
+ #include <linux/vmalloc.h>
+ #include <linux/zstd.h>
+ #include <crypto/internal/scompress.h>
++#include <crypto/internal/zstd-internal.h>
+ 
+ 
+ static uint __read_mostly compression_level = 1;
+@@ -188,6 +189,35 @@
+ 	return 0;
+ }
+ 
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++struct zstd_ctx *zstd_encoder_alloc(void)
++{
++	struct zstd_ctx *ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++	int ret;
++
++	if (!ctx)
++		return ERR_PTR(-ENOMEM);
++	ret = zstd_comp_init(ctx);
++	if (ret) {
++		kfree(ctx);
++		return ERR_PTR(ret);
++	}
++	return ctx;
++}
++
++void zstd_encoder_free(struct zstd_ctx *ctx)
++{
++	zstd_comp_exit(ctx);
++	kfree_sensitive(ctx);
++}
++
++int zstd_encoder_compress(struct zstd_ctx *ctx, const u8 *src,
++			  unsigned int slen, u8 *dst, unsigned int *dlen)
++{
++	return __zstd_compress(src, slen, dst, dlen, ctx);
++}
++#endif
++
+ static int zstd_compress(struct crypto_tfm *tfm, const u8 *src,
+ 			 unsigned int slen, u8 *dst, unsigned int *dlen)
+ {
+@@ -216,6 +246,35 @@
+ 	return 0;
+ }
+ 
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++struct zstd_ctx *zstd_decoder_alloc(void)
++{
++	struct zstd_ctx *ctx = kzalloc(sizeof(*ctx), GFP_KERNEL);
++	int ret;
++
++	if (!ctx)
++		return ERR_PTR(-ENOMEM);
++	ret = zstd_decomp_init(ctx);
++	if (ret) {
++		kfree(ctx);
++		return ERR_PTR(ret);
++	}
++	return ctx;
++}
++
++void zstd_decoder_free(struct zstd_ctx *ctx)
++{
++	zstd_decomp_exit(ctx);
++	kfree_sensitive(ctx);
++}
++
++int zstd_decoder_decompress(struct zstd_ctx *ctx, const u8 *src,
++			    unsigned int slen, u8 *dst, unsigned int *dlen)
++{
++	return __zstd_decompress(src, slen, dst, dlen, ctx);
++}
++#endif
++
+ static int zstd_decompress(struct crypto_tfm *tfm, const u8 *src,
+ 			   unsigned int slen, u8 *dst, unsigned int *dlen)
+ {
+--- a/mm/memcomp.c
++++ b/mm/memcomp.c
+@@ -62,6 +62,8 @@
+ #include <linux/xarray.h>
+ #include <linux/zsmalloc.h>
+ 
++#include <crypto/internal/zstd-internal.h>
++
+ #include "swap.h"
+ #include "memcomp/compat_6_1.h"
+ #include "memcomp/fault_alloc.h"
+@@ -335,7 +337,11 @@
+ 	atomic_t pending;
+ 	struct completion done;
+ 	struct work_struct work;
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD)
++	struct zstd_ctx *software_tfm;
++#else
+ 	struct crypto_comp *software_tfm;
++#endif
+ 	unsigned int id;
+ 	/* Requests taken, from the first. */
+ 	unsigned int nr;
+@@ -457,6 +463,10 @@
+ 	/* Serializes compression context use. */
+ 	struct mutex lock;
+ 	struct crypto_comp *tfm;
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	struct zstd_ctx *zstd;
++#endif
++	const char *driver;
+ 	unsigned char *dst;
+ 	struct memcomp_ctx_timing_record timing;
+ 	u32 timing_seq[MEMCOMP_RECLAIM_SOURCE_NR];
+@@ -568,6 +578,10 @@
+ struct memcomp_decomp_ctx {
+ 	local_lock_t lock;
+ 	struct crypto_comp *tfm;
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	struct zstd_ctx *zstd;
++#endif
++	const char *driver;
+ };
+ 
+ static DEFINE_PER_CPU(struct memcomp_decomp_ctx, memcomp_decomp_ctxs) = {
+@@ -2529,6 +2543,71 @@
+ #endif
+ }
+ 
++static bool memcomp_use_internal_zstd(void)
++{
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	return !strcmp(memcomp_compressor, "zstd");
++#else
++	return false;
++#endif
++}
++
++static bool __maybe_unused
++memcomp_compress_ctx_ready(struct memcomp_reclaim_ctx *ctx)
++{
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	if (ctx->zstd)
++		return true;
++#endif
++	return ctx->tfm != NULL;
++}
++
++static bool __maybe_unused
++memcomp_decomp_ctx_ready(struct memcomp_decomp_ctx *ctx)
++{
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	if (ctx->zstd)
++		return true;
++#endif
++	return ctx->tfm != NULL;
++}
++
++static const char *__maybe_unused
++memcomp_decomp_ctx_driver(struct memcomp_decomp_ctx *ctx)
++{
++	return ctx->driver;
++}
++
++static int memcomp_compress_ctx_run(struct memcomp_reclaim_ctx *ctx,
++				    const u8 *src, unsigned int src_len,
++				    u8 *dst, unsigned int *dst_len)
++{
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	if (ctx->zstd)
++		return zstd_encoder_compress(ctx->zstd, src, src_len, dst,
++					     dst_len);
++#endif
++	return crypto_comp_compress(ctx->tfm, src, src_len, dst, dst_len);
++}
++
++static const char *memcomp_compress_ctx_driver(struct memcomp_reclaim_ctx *ctx)
++{
++	return ctx->driver;
++}
++
++static int memcomp_decompress_ctx_run(struct memcomp_decomp_ctx *ctx,
++				      const void *src, unsigned int compressed_len,
++				      void *dst, unsigned int *dst_len)
++{
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++	if (ctx->zstd)
++		return zstd_decoder_decompress(ctx->zstd, src, compressed_len,
++					       dst, dst_len);
++#endif
++	return crypto_comp_decompress(ctx->tfm, src, compressed_len, dst,
++				      dst_len);
++}
++
+ static int memcomp_decompress_payload(const void *src,
+ 				      unsigned int compressed_len,
+ 					  void *dst)
+@@ -2548,8 +2627,8 @@
+ 	local_lock(&memcomp_decomp_ctxs.lock);
+ 	decomp_ctx = this_cpu_ptr(&memcomp_decomp_ctxs);
+ 	decompressed_len = PAGE_SIZE;
+-	ret = crypto_comp_decompress(decomp_ctx->tfm, src, compressed_len,
+-				     dst, &decompressed_len);
++	ret = memcomp_decompress_ctx_run(decomp_ctx, src, compressed_len,
++					 dst, &decompressed_len);
+ 	local_unlock(&memcomp_decomp_ctxs.lock);
+ 
+ 	if (ret)
+@@ -3127,7 +3206,7 @@
+ 		source = MEMCOMP_RECLAIM_DIRECT;
+ 	ctx = memcomp_get_comp_ctx(mode, &miss, source);
+ 	if (ctx) {
+-		driver = crypto_tfm_alg_driver_name(crypto_comp_tfm(ctx->tfm));
++		driver = memcomp_compress_ctx_driver(ctx);
+ 		ctx->direct_staging =
+ 			memcomp_staging_policy(mode, source, nr_pages,
+ 					       driver);
+@@ -3401,8 +3480,8 @@
+ 	ctx->kunit_compress_error = 0;
+ 	if (!ret)
+ #endif
+-		ret = crypto_comp_compress(ctx->tfm, src, src_len,
+-					   compressed, &dst_len);
++		ret = memcomp_compress_ctx_run(ctx, src, src_len,
++					       compressed, &dst_len);
+ 	ret = memcomp_compress_result(ret, &dst_len, src_len);
+ 	if (!ret)
+ 		raw_reason = memcomp_payload_raw_reason(dst_len, src_len,
+@@ -5181,9 +5260,15 @@
+ 			continue;
+ 		source = kmap_local_page(sg_page(&request->src));
+ 		request->len = MEMCOMP_MAX_COMPRESSED_SIZE;
+-		request->ret = crypto_comp_compress(async->software_tfm, source,
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD)
++		request->ret = zstd_encoder_compress(async->software_tfm, source,
+ 						    PAGE_SIZE, request->buf,
+ 						    &request->len);
++#else
++		request->ret = crypto_comp_compress(async->software_tfm, source,
++							    PAGE_SIZE, request->buf,
++							    &request->len);
++#endif
+ 		kunmap_local(source);
+ 	}
+ 	memcomp_async_note_ns(start, ktime_get(), &memcomp_async_work_ns,
+@@ -5343,7 +5428,11 @@
+ 		kfree(async->reqs[i].buf);
+ 	}
+ 	if (async->software_tfm)
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD)
++		zstd_encoder_free(async->software_tfm);
++#else
+ 		crypto_free_comp(async->software_tfm);
++#endif
+ 	kfree(async);
+ }
+ 
+@@ -5392,7 +5481,11 @@
+ 		if (!async)
+ 			break;
+ 		if (software_wq) {
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD)
++			async->software_tfm = zstd_encoder_alloc();
++#else
+ 			async->software_tfm = crypto_alloc_comp(compressor, 0, 0);
++#endif
+ 			if (IS_ERR(async->software_tfm)) {
+ 				kfree(async);
+ 				break;
+@@ -5452,10 +5545,17 @@
+ 	for (i = 0; i < memcomp_nr_comp_ctxs; i++) {
+ 		struct memcomp_reclaim_ctx *ctx = &memcomp_comp_ctxs[i];
+ 
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++		if (ctx->zstd) {
++			zstd_encoder_free(ctx->zstd);
++			ctx->zstd = NULL;
++		}
++#endif
+ 		if (ctx->tfm) {
+ 			crypto_free_comp(ctx->tfm);
+ 			ctx->tfm = NULL;
+ 		}
++		ctx->driver = NULL;
+ 		kfree(ctx->dst);
+ 		ctx->dst = NULL;
+ 	}
+@@ -5480,10 +5580,17 @@
+ 		struct memcomp_decomp_ctx *ctx;
+ 
+ 		ctx = &per_cpu(memcomp_decomp_ctxs, cpu);
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++		if (ctx->zstd) {
++			zstd_decoder_free(ctx->zstd);
++			ctx->zstd = NULL;
++		}
++#endif
+ 		if (ctx->tfm) {
+ 			crypto_free_comp(ctx->tfm);
+ 			ctx->tfm = NULL;
+ 		}
++		ctx->driver = NULL;
+ 	}
+ }
+ 
+@@ -5546,17 +5653,41 @@
+ 				memcomp_ctx_timing_seed(seed);
+ 		}
+ #endif
+-		ctx->tfm = crypto_alloc_comp(memcomp_compressor, 0, 0);
+-		if (IS_ERR(ctx->tfm)) {
+-			ret = PTR_ERR(ctx->tfm);
+-			ctx->tfm = NULL;
+-			break;
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++		if (memcomp_use_internal_zstd()) {
++			ctx->zstd = zstd_encoder_alloc();
++			if (IS_ERR(ctx->zstd)) {
++				ret = PTR_ERR(ctx->zstd);
++				ctx->zstd = NULL;
++				break;
++			}
++			ctx->driver = "zstd-generic";
++		} else
++#endif
++		{
++			ctx->tfm = crypto_alloc_comp(memcomp_compressor, 0, 0);
++			if (IS_ERR(ctx->tfm)) {
++				ret = PTR_ERR(ctx->tfm);
++				ctx->tfm = NULL;
++				break;
++			}
++			ctx->driver = crypto_tfm_alg_driver_name(
++				crypto_comp_tfm(ctx->tfm));
+ 		}
+ 		ctx->dst = kmalloc(MEMCOMP_MAX_COMPRESSED_SIZE,
+ 				   GFP_KERNEL);
+ 		if (!ctx->dst) {
+-			crypto_free_comp(ctx->tfm);
+-			ctx->tfm = NULL;
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++			if (ctx->zstd) {
++				zstd_encoder_free(ctx->zstd);
++				ctx->zstd = NULL;
++			}
++#endif
++			if (ctx->tfm) {
++				crypto_free_comp(ctx->tfm);
++				ctx->tfm = NULL;
++			}
++			ctx->driver = NULL;
+ 			break;
+ 		}
+ 		memcomp_nr_comp_ctxs++;
+@@ -5602,12 +5733,26 @@
+ 		struct memcomp_decomp_ctx *ctx;
+ 
+ 		ctx = &per_cpu(memcomp_decomp_ctxs, cpu);
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++		if (memcomp_use_internal_zstd()) {
++			ctx->zstd = zstd_decoder_alloc();
++			if (IS_ERR(ctx->zstd)) {
++				ret = PTR_ERR(ctx->zstd);
++				ctx->zstd = NULL;
++				goto err_decomp;
++			}
++			ctx->driver = "zstd-generic";
++			continue;
++		}
++#endif
+ 		ctx->tfm = crypto_alloc_comp(memcomp_compressor, 0, 0);
+ 		if (IS_ERR(ctx->tfm)) {
+ 			ret = PTR_ERR(ctx->tfm);
+ 			ctx->tfm = NULL;
+ 			goto err_decomp;
+ 		}
++		ctx->driver = crypto_tfm_alg_driver_name(
++			crypto_comp_tfm(ctx->tfm));
+ 	}
+ 
+ 	for (i = 0; i < MEMCOMP_NR_POOLS; i++) {
+--- a/mm/memcomp/tests/shared_test.h
++++ b/mm/memcomp/tests/shared_test.h
+@@ -1215,7 +1215,7 @@
+ 	KUNIT_EXPECT_NOT_NULL(test, ctx);
+ 	if (ctx) {
+ 		const char *driver =
+-			crypto_tfm_alg_driver_name(crypto_comp_tfm(ctx->tfm));
++			memcomp_compress_ctx_driver(ctx);
+ 
+ 		KUNIT_EXPECT_EQ(test, ctx->direct_staging,
+ 				!IS_ENABLED(CONFIG_PREEMPT_RT) &&
+@@ -1429,7 +1429,7 @@
+ 
+ 	ctx = memcomp_reclaim_ctx_get(1, MEMCOMP_RECLAIM_DIRECT);
+ 	KUNIT_ASSERT_NOT_NULL(test, ctx);
+-	driver = crypto_tfm_alg_driver_name(crypto_comp_tfm(ctx->tfm));
++	driver = memcomp_compress_ctx_driver(ctx);
+ 	if (!memcomp_driver_is_zstd(driver)) {
+ 		memcomp_reclaim_ctx_put(ctx);
+ 		kunit_skip(test, "test requires zstd-generic");
+@@ -1515,7 +1515,7 @@
+ 
+ 	ctx = memcomp_reclaim_ctx_get(1, MEMCOMP_RECLAIM_DIRECT);
+ 	KUNIT_ASSERT_NOT_NULL(test, ctx);
+-	driver = crypto_tfm_alg_driver_name(crypto_comp_tfm(ctx->tfm));
++	driver = memcomp_compress_ctx_driver(ctx);
+ 	if (!memcomp_driver_is_zstd(driver)) {
+ 		memcomp_reclaim_ctx_put(ctx);
+ 		kunit_skip(test, "test requires zstd-generic");
+@@ -1529,7 +1529,7 @@
+ 		int ret;
+ 
+ 		memcomp_test_fill_zstd_cache_page(src, page);
+-		ret = crypto_comp_compress(ctx->tfm, src, PAGE_SIZE, compressed,
++		ret = memcomp_compress_ctx_run(ctx, src, PAGE_SIZE, compressed,
+ 					   &compressed_len);
+ 		KUNIT_EXPECT_EQ(test, ret, 0);
+ 		if (ret)
+@@ -1600,7 +1600,7 @@
+ 
+ 	ctx = memcomp_reclaim_ctx_get(1, MEMCOMP_RECLAIM_DIRECT);
+ 	KUNIT_ASSERT_NOT_NULL(test, ctx);
+-	driver = crypto_tfm_alg_driver_name(crypto_comp_tfm(ctx->tfm));
++	driver = memcomp_compress_ctx_driver(ctx);
+ 	if (!memcomp_driver_is_zstd(driver)) {
+ 		memcomp_reclaim_ctx_put(ctx);
+ 		kunit_skip(test, "test requires zstd-generic");
+@@ -1630,7 +1630,7 @@
+ 		int ret;
+ 
+ 		memcomp_test_fill_zstd_shift_page(src, page);
+-		ret = crypto_comp_compress(ctx->tfm, src, PAGE_SIZE, compressed,
++		ret = memcomp_compress_ctx_run(ctx, src, PAGE_SIZE, compressed,
+ 					   &compressed_len);
+ 		KUNIT_EXPECT_EQ(test, ret, 0);
+ 		if (ret)
+@@ -1691,7 +1691,7 @@
+ 		memcomp_test_fill_zstd_shift_page(src,
+ 						  MEMCOMP_TEST_HUF_CACHE_PAGES - 1);
+ 		last_len = MEMCOMP_MAX_COMPRESSED_SIZE;
+-		if (crypto_comp_compress(ctx->tfm, src, PAGE_SIZE, compressed,
++		if (memcomp_compress_ctx_run(ctx, src, PAGE_SIZE, compressed,
+ 					 &last_len))
+ 			goto out_shift;
+ 
+@@ -2222,7 +2222,8 @@
+ 			(unsigned long)(memcomp_nr_comp_ctxs -
+ 			memcomp_nr_reserved_comp_ctxs));
+ 	for (i = 0; i < memcomp_nr_comp_ctxs; i++) {
+-		KUNIT_EXPECT_NOT_NULL(test, memcomp_comp_ctxs[i].tfm);
++		KUNIT_EXPECT_TRUE(test,
++				  memcomp_compress_ctx_ready(&memcomp_comp_ctxs[i]));
+ 		KUNIT_EXPECT_NOT_NULL(test, memcomp_comp_ctxs[i].dst);
+ 	}
+ }
+@@ -2244,22 +2245,24 @@
+ 	KUNIT_ASSERT_FALSE(test, IS_ERR(tfm));
+ 	driver = crypto_tfm_alg_driver_name(crypto_comp_tfm(tfm));
+ 	for (i = 0; i < memcomp_nr_comp_ctxs; i++) {
+-		struct crypto_comp *comp = memcomp_comp_ctxs[i].tfm;
++		struct memcomp_reclaim_ctx *comp = &memcomp_comp_ctxs[i];
++		bool ready = memcomp_compress_ctx_ready(comp);
+ 
+-		KUNIT_EXPECT_NOT_NULL(test, comp);
+-		if (comp)
++		KUNIT_EXPECT_TRUE(test, ready);
++		if (ready)
+ 			KUNIT_EXPECT_STREQ(test,
+-					   crypto_tfm_alg_driver_name(crypto_comp_tfm(comp)),
++					   memcomp_compress_ctx_driver(comp),
+ 				driver);
+ 	}
+ 	for_each_possible_cpu(cpu) {
+-		struct crypto_comp *decomp =
+-			per_cpu(memcomp_decomp_ctxs, cpu).tfm;
++		struct memcomp_decomp_ctx *decomp =
++			&per_cpu(memcomp_decomp_ctxs, cpu);
++		bool ready = memcomp_decomp_ctx_ready(decomp);
+ 
+-		KUNIT_EXPECT_NOT_NULL(test, decomp);
+-		if (decomp)
++		KUNIT_EXPECT_TRUE(test, ready);
++		if (ready)
+ 			KUNIT_EXPECT_STREQ(test,
+-					   crypto_tfm_alg_driver_name(crypto_comp_tfm(decomp)),
++					   memcomp_decomp_ctx_driver(decomp),
+ 				driver);
+ 	}
+ 	crypto_free_comp(tfm);
+--- a/mm/memcomp/tests/anon_store_test.h
++++ b/mm/memcomp/tests/anon_store_test.h
+@@ -539,7 +539,7 @@
+ 	for (i = 0; i < ARRAY_SIZE(f->precomp); i++) {
+ 		KUNIT_ASSERT_EQ(test, mc16_test_anon_ctx_get(f), 0);
+ 		len = MEMCOMP_MAX_COMPRESSED_SIZE;
+-		ret = crypto_comp_compress(f->ctx->tfm, f->src + i * PAGE_SIZE,
++		ret = memcomp_compress_ctx_run(f->ctx, f->src + i * PAGE_SIZE,
+ 					   PAGE_SIZE, f->precomp[i].buf, &len);
+ 		mc16_test_anon_ctx_put(f);
+ 		KUNIT_ASSERT_EQ(test, ret, 0);
+--- a/mm/memcomp/tests/race_test.h
++++ b/mm/memcomp/tests/race_test.h
+@@ -415,16 +415,13 @@
+ 			memcomp_async_wait(async);
+ 			for (page = 0; page < submitted; page++) {
+ 				struct memcomp_async_req *request = &async->reqs[page];
+-				unsigned int size = PAGE_SIZE;
+ 				const void *source;
+ 				bool equal = false;
+ 
+ 				if (!request->same_filled && !request->ret &&
+ 				    request->len > 0 && request->len < PAGE_SIZE &&
+-				    !crypto_comp_decompress(async->software_tfm,
+-							    request->buf, request->len,
+-							    decoded, &size) &&
+-				    size == PAGE_SIZE) {
++				    !memcomp_decompress_payload(request->buf, request->len,
++								decoded)) {
+ 					source = kmap_local_folio(folios[page], 0);
+ 					equal = !memcmp(source, decoded, PAGE_SIZE);
+ 					kunmap_local(source);
+--- /dev/null
++++ b/include/crypto/internal/zstd-internal.h
+@@ -0,0 +1,18 @@
++#ifndef _CRYPTO_INTERNAL_ZSTD_INTERNAL_H
++#define _CRYPTO_INTERNAL_ZSTD_INTERNAL_H
++
++struct zstd_ctx;
++
++#if IS_BUILTIN(CONFIG_CRYPTO_ZSTD) && defined(CONFIG_MEMCOMP)
++struct zstd_ctx *zstd_encoder_alloc(void);
++void zstd_encoder_free(struct zstd_ctx *ctx);
++int zstd_encoder_compress(struct zstd_ctx *ctx, const u8 *src,
++			  unsigned int slen, u8 *dst, unsigned int *dlen);
++
++struct zstd_ctx *zstd_decoder_alloc(void);
++void zstd_decoder_free(struct zstd_ctx *ctx);
++int zstd_decoder_decompress(struct zstd_ctx *ctx, const u8 *src,
++			    unsigned int slen, u8 *dst, unsigned int *dlen);
++#endif
++
++#endif

@@ -4,8 +4,8 @@
 
 English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compression for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 · build `#69` 高压回收优化测试版**，配套 **Pulse MemGuard v1.4.2**。
-[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r69)
+当前发布 **Pulse2 · build `#70` Zstd 工作区优化测试版**，配套 **Pulse MemGuard v1.4.2**。
+[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r70) · [对应源码与构建](source-r70/README.md)
 
 ---
 
@@ -18,7 +18,13 @@ English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compressio
 
 ---
 
-## #69 改了什么
+## #70 改了什么
+
+同步压缩、软件异步 worker 只分配 Zstd 编码区，每 CPU 解压只分配解码区。真机实测工作区由 **2,064 页降至 952 页**，节省 **4.34 MiB（约 54%）**。该数字只指工作区常驻内存。算法参数、回收策略和批次设置保持 #69 不变。
+
+已在 `.120` 真机写入 `boot_a` 并正常重启，128 MiB 匿名页压出及回读校验通过。配置、符号和双 OEM 公钥通过构建核对。长时稳定性、保活、流畅度及功耗尚未专项对照。详见 [#70 验证与发布说明](RELEASE-pulse2-r70.md)。
+
+### #69 基线
 
 #69 以 #68 为基线，只改 `mm/vmscan.c` 的一处回收策略：`kswapd` 的 `sc->priority < DEF_PRIORITY - 2` 时，不再把 folio 交给软件异步批次，直接走同步 store；轻压后台仍保留异步。direct reclaim / `MADV_PAGEOUT` 原本就是同步，不受影响。压缩算法、批次容量、worker 数量、启动阈值、memcg 记账和回读路径都没有改。
 
@@ -50,7 +56,7 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 | 项目 | 上游 | 本移植 |
 |---|---|---|
 | 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8650） |
-| 异步压缩后端 | 只用 `crypto_acomp`；申请失败就不启用异步 | 仍先走 acomp，本树没有 zstd acomp 时回退到自实现的 scomp + workqueue 软件池 |
+| 异步压缩后端 | 只用 `crypto_acomp`；申请失败就不启用异步 | 仍先走 acomp，无 zstd acomp 时回退到 Zstd + workqueue 软件池；#70 使用单向工作区 |
 | 异步适用回收来源 | 不区分来源 | 只有 kswapd 在非紧急优先级异步；`priority < DEF_PRIORITY - 2`、direct reclaim、memcg 定向回收、`MADV_PAGEOUT` 同步内联 |
 | 尾批策略 | 统一提交 | 扫描收尾且没有重叠机会的尾批直接同步存储 |
 | 软件 worker 调度 | 没有软件 worker | 绑定到发起压缩的 CPU |
@@ -80,24 +86,24 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-69.zip`。
+在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-70.zip`。
 
 - 读 `ro.boot.slot_suffix`，默认刷当前槽；
 - 检测到 OTA 已安排下次从另一槽启动时，改刷目标槽；
 - 按目标槽完整 boot 的 SHA-256 校验白名单（`.120` 原厂、Pulse1、白名单内的 Pulse2）；
-- 支持白名单内的历史 Pulse2 版本升级到 #69，重复安装 #69 时直接退出；
+- 支持从 #69 及白名单内的历史 Pulse2 版本升级，重复安装 #70 时直接退出；
 - 只写 `boot_a` / `boot_b`，写完回读校验。
 
 ### 手动 dd
 
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-adb push boot-pulse2-r69-full.img /data/local/tmp/
-adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r69-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
+adb push boot-pulse2-r70-full.img /data/local/tmp/
+adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r70-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
 adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 ```
 
-回读 SHA-256 应为 `2df5d10b9a97fc948b8c8178f429ebc726663382eb09e8a33836a3b1a9de5fdd` 再重启。
+回读 SHA-256 应为 `5e7fd04b48b7ca74aeca05dc4cd7fa4907aed2ae39b39218c1aa78d8bc83a4fe` 再重启。
 
 本机 bootloader 拒绝 `fastboot flash boot_*`（报 `Requested download size is more than max allowed`），`fastboot boot` 可用。仓库只提供 AK3 与 `dd` 两种刷入方式；回退时把备份写回同一个分区。
 
@@ -107,7 +113,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 
 ---
 
-## 验证记录 · #69
+## 历史验证记录 · #69
 
 | 项 | 结果 |
 |---|---|
@@ -149,6 +155,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 | `#66` | Zstd 默认负档 + 软件 worker 绑定扫描 CPU |
 | `#68` | reserve 携带 memcg 指针 + record 专用 kmem_cache；修复 `DEBUG_STATS=n` 编译；离线 W1 约 -2.5% CPU |
 | `#69` | 紧急 kswapd 回收改同步，轻压后台保留异步；四对高压回读 P99 降低 12–30% |
+| `#70` | Zstd 工作区单向分配，真机节省 4.34 MiB；回收策略不变 |
 
 ---
 
