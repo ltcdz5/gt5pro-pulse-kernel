@@ -4,8 +4,8 @@
 
 English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compression for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 · build `#70` Zstd 工作区优化测试版**，配套 **Pulse MemGuard v1.4.2**。
-[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r70) · [对应源码与构建](source-r70/README.md)
+当前发布 **Pulse2 · build `#70b` codec 持久化维护版**，配套 **Pulse MemGuard v1.5.0**。
+[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r70b) · [对应源码与构建](source-r70b/README.md)
 
 ---
 
@@ -17,6 +17,18 @@ English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compressio
 - 作者不对使用本仓库内容造成的任何直接或间接损失负责。
 
 ---
+
+## #70b 改了什么
+
+#70b 是 #70 的 boot 打包维护修复，**内核载荷仍是 #70**（`Image.r70` SHA-256 `03c44cecbb58654191d475b7881690f40efaa941c8608143bce0d1f62c582681`）。#70 的 boot header cmdline 为空，缺少 `memcomp.codec_wait=1`，MemGuard 在 `post-fs-data.sh` 写入的已保存 codec 会被忽略，系统回退到内核默认的 Zstd。
+
+#70b 只把 boot header cmdline 改为：
+
+```text
+memcomp.compressor=lz4 memcomp.codec_wait=1
+```
+
+这样 MemGuard 可以在开机 30 秒窗口内写入保存的 LZ4/Zstd；如果模块没有写入，默认使用 LZ4。真机已验证 `boot_compressor=locked`、`compressor=lz4`、`async_enabled=unavailable`，128 MiB 匿名页压出及回读校验通过，Wi‑Fi、移动数据和蓝牙驱动正常。完整 boot SHA-256 为 `556861c8ac3d4c8d01813d8787277a0e04ca3b16e810d02c5e6e1771c3847101`。
 
 ## #70 改了什么
 
@@ -73,7 +85,7 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 
 内核版本串固定 `6.1.157-android14-11-o-gdb34703cc893`，**不加后缀**。`/system_dlkm/lib/modules/` 只有这一个目录名，加后缀会让 8 个 GKI 模块（`rfkill`、`tipc` 等）找不到，实测后果是 WiFi / 蓝牙 / 数据网全断。
 
-- **内存**：memcomp（默认 Zstd，可选 LZ4，重启生效）；MGLRU 默认开启；zram / zswap 关闭
+- **内存**：memcomp（#70b boot cmdline 默认 LZ4，可选 Zstd，重启生效）；MGLRU 默认开启；zram / zswap 关闭
 - **压缩库**：LZ4 1.10.0（含 ARM64 v8 ASM 解压）、Zstd 1.6.0
 - **稳定性**：唤醒锁无超时语义、alarmtimer 负差值限制、TCP `kfree_rcu`、PCIe PME 超时放宽、F2FS 越界修复、UFS 上游修复、SSG `blkg` 引用、TCP Brutal `.release`
 - **网络**：BBRv3（默认仍 `cubic`）、TCP Brutal、BetterNet 的 netfilter 配置
@@ -86,30 +98,30 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-70.zip`。
+在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-70b.zip`。
 
 - 读 `ro.boot.slot_suffix`，默认刷当前槽；
 - 检测到 OTA 已安排下次从另一槽启动时，改刷目标槽；
 - 按目标槽完整 boot 的 SHA-256 校验白名单（`.120` 原厂、Pulse1、白名单内的 Pulse2）；
-- 支持从 #69 及白名单内的历史 Pulse2 版本升级，重复安装 #70 时直接退出；
+- 支持从 #70、#69 及白名单内的历史 Pulse2 版本升级，重复安装 #70b 时直接退出；
 - 只写 `boot_a` / `boot_b`，写完回读校验。
 
 ### 手动 dd
 
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-adb push boot-pulse2-r70-full.img /data/local/tmp/
-adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r70-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
+adb push boot-pulse2-r70b-codec-full.img /data/local/tmp/
+adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r70b-codec-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
 adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 ```
 
-回读 SHA-256 应为 `5e7fd04b48b7ca74aeca05dc4cd7fa4907aed2ae39b39218c1aa78d8bc83a4fe` 再重启。
+回读 SHA-256 应为 `556861c8ac3d4c8d01813d8787277a0e04ca3b16e810d02c5e6e1771c3847101` 再重启。
 
 本机 bootloader 拒绝 `fastboot flash boot_*`（报 `Requested download size is more than max allowed`），`fastboot boot` 可用。仓库只提供 AK3 与 `dd` 两种刷入方式；回退时把备份写回同一个分区。
 
 ### 模块
 
-启用 NoMount 元模块后刷 `Pulse-MemGuard-v1.4.2.zip`。它只在 `ro.product.model = RMX3888` 上生效，改动两份 ColorOS 内存配置（`sys_osense_memory_config.xml`、`sys_memory_nirvana_config.xml`），屏蔽厂商主动 trim / 释放 / swap / cMem 对 memcomp 的干扰。卸载并重启即恢复。WebUI 显示实时统计、后台异步开关和算法选择。
+启用 NoMount 元模块后刷 `Pulse-MemGuard-v1.5.0.zip`。它只在 `ro.product.model = RMX3888` 上生效，改动两份 ColorOS 内存配置（`sys_osense_memory_config.xml`、`sys_memory_nirvana_config.xml`），屏蔽厂商主动 trim / 释放 / swap / cMem 对 memcomp 的干扰。卸载并重启即恢复。WebUI 显示实时统计、后台异步开关和算法选择；打开 `memcomp.codec_wait=1` 的 #70b 后，算法选择可在重启后保持。
 
 ---
 
@@ -156,6 +168,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 | `#68` | reserve 携带 memcg 指针 + record 专用 kmem_cache；修复 `DEBUG_STATS=n` 编译；离线 W1 约 -2.5% CPU |
 | `#69` | 紧急 kswapd 回收改同步，轻压后台保留异步；四对高压回读 P99 降低 12–30% |
 | `#70` | Zstd 工作区单向分配，真机节省 4.34 MiB；回收策略不变 |
+| `#70b` | boot cmdline 补 `memcomp.codec_wait=1`，修复 MemGuard codec 持久化；内核载荷仍是 #70 |
 
 ---
 
