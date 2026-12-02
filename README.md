@@ -40,7 +40,7 @@ kswapd 走软件异步，前台直接回收保持同步。MemGuard 保存的算�
 已在 `.120` 真机写入 `boot_a` 并真重启：`compressor=zstd`、
 `async_enabled=1`、128 MiB 压出与稀疏回读通过、异步批次实际触发、
 `compress_fail`/`async_fail`/`oom_kill` 为 0。Wi‑Fi、移动数据和蓝牙驱动正常。
-详见 [#90 验证记录](memcomp 目录外的附件 `VERIFY-r90.md`)。
+详见 [#90 验证记录](VERIFY-pulse2-r90.md)。
 
 ## #70b 改了什么
 
@@ -93,7 +93,7 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 |---|---|---|
 | 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8650） |
 | 异步压缩后端 | 只用 `crypto_acomp`；申请失败就不启用异步 | 仍先走 acomp，无 zstd acomp 时回退到 Zstd + workqueue 软件池；#70 使用单向工作区 |
-| 异步适用回收来源 | 不区分来源 | 只有 kswapd 在非紧急优先级异步；`priority < DEF_PRIORITY - 2`、direct reclaim、memcg 定向回收、`MADV_PAGEOUT` 同步内联 |
+| 异步适用回收来源 | 不区分来源 | #90 允许 kswapd 在紧急回收时使用软件异步；直接回收、显式 `MADV_PAGEOUT` 保持同步 |
 | 尾批策略 | 统一提交 | 扫描收尾且没有重叠机会的尾批直接同步存储 |
 | 软件 worker 调度 | 没有软件 worker | 绑定到发起压缩的 CPU |
 | kABI | `swap_info_struct` 新增 `memcomp_transport` 字段 | 不改结构体，按 `si->type` 用独立 transport 表，厂商模块 CRC 不变 |
@@ -124,22 +124,22 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 
 在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-90.zip`。
 
-- 读 `ro.boot.slot_suffix`，默认刷当前槽；
-- 检测到 OTA 已安排下次从另一槽启动时，改刷目标槽；
+- #90 候选仅支持当前为 `_a` 槽、OTA 空闲且下次仍从 `_a` 启动；
+- OTA 待切槽、快照合并或当前为 `_b` 时，安装器会退出；
 - 按目标槽完整 boot 的 SHA-256 校验白名单（`.120` 原厂、Pulse1、白名单内的 Pulse2）；
 - 支持从 #73、#70b、#70、#69 及白名单内的历史 Pulse2 版本升级，重复安装 #90 时直接退出；
-- 只写 `boot_a` / `boot_b`，写完回读校验。
+- 只写 `boot_a`，写完回读校验。
 
 ### 手动 dd
 
 ```sh
-slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-adb push boot-pulse2-r70b-codec-full.img /data/local/tmp/
-adb shell su -c "dd if=/data/local/tmp/boot-pulse2-r70b-codec-full.img of=/dev/block/by-name/boot$slot bs=4M conv=fsync"
-adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
+test "$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')" = _a || exit 1
+adb push boot-pulse2-r90-full.img /data/local/tmp/ || exit 1
+adb shell 'su -c "dd if=/data/local/tmp/boot-pulse2-r90-full.img of=/dev/block/by-name/boot_a bs=4M conv=fsync"' || exit 1
+adb shell 'su -c "sha256sum /dev/block/by-name/boot_a"'
 ```
 
-回读 SHA-256 应为 `556861c8ac3d4c8d01813d8787277a0e04ca3b16e810d02c5e6e1771c3847101` 再重启。
+手动写入前先备份当前 boot 并确认 OTA 空闲。回读 SHA-256 为 `22d25086efa4c3af838066ae14282092118ffe61ed877c2cf1f434d7e1ee4908` 才可重启。
 
 本机 bootloader 拒绝 `fastboot flash boot_*`（报 `Requested download size is more than max allowed`），`fastboot boot` 可用。仓库只提供 AK3 与 `dd` 两种刷入方式；回退时把备份写回同一个分区。
 

@@ -12,7 +12,7 @@
 ## 构建
 
 - 源码树：`/home/builder/kwork/r70-arch-research/pulse2-r83-idle/kernel/common`
-- 相对 #73 的生产改动：`mm/memcomp/resident.h`、`mm/internal.h`、`mm/filemap.c`
+- 相对 #79 的缺页等待修复：`mm/memcomp/resident.h`、`mm/internal.h`、`mm/filemap.c`
   （`folio_put_wait_locked()` 由 `static` 放开到 mm 内部可见，无新增导出）
 - 构建：Android Clang 17.0.2，`KBUILD_BUILD_VERSION=90`
 - `uname -v`：`#90 SMP PREEMPT Thu Dec 3 00:54:56 CST 2026`
@@ -62,7 +62,7 @@ memcomp.partial_harvest=1 memcomp.async_urgent=1
 
 #90 把 direct reclaim 的扫描从 69k/62k 降到 40k，allocstall 与 PSI full
 明显低于 #73；代价是探针 P99/P99.9 上升（单轮，尾部仍有波动）。
-Zstd 同步路径本版没有启用异步池，#73 那一行的异步页为 0 是同一原因。
+#73 的 Zstd 混合组在该次负载中没有提交异步批次。
 
 KUnit（x86_64 KASAN + Lockdep + DEBUG_LIST + DEBUG_ATOMIC_SLEEP）：
 `memcomp-lifecycle` 44 通过、2 跳过、0 失败；resident 专项红绿对照覆盖
