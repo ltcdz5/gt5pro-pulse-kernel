@@ -58,7 +58,7 @@ ZRAM 会连不可压缩页一起收进去，分母与 memcomp 不同，绝对值
 - `Pulse2-AK3-RMX3888-17.0.0.120-90.zip`：AK3 安装包，不自动备份。
 - `boot-pulse2-r90-full.img`：完整 boot；`boot-pulse2-r90-small.img`：仅用于临时引导。完整 boot 沿用底包 AVB 元数据，不代表通过原厂签名验证。
 - `pulse2-r90-source.tar.gz`：对应源码、构建脚本、配置和累计补丁。
-- `boot-a-rollback-r73.img`：刷入前 `boot_a` 的逐字节副本（`a0e6304a…`），回退时写回同一分区。
+- 回退：刷前备份目标槽 boot。本次真机刷入前的 `boot_a` 副本（`a0e6304a…`）只保留在本地和测试设备上，不在附件中。
 - 校验见 `sha256sums-r90.txt`；完整 boot 的 SHA-256 为 `22d25086efa4c3af838066ae14282092118ffe61ed877c2cf1f434d7e1ee4908`。
 
 尚未进行 60 应用保活、长时稳定性、深睡、功耗和帧时间专项对照。单轮离线数据只作日用选择参考，不是正式性能结论。
