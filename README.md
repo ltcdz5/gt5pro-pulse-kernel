@@ -4,8 +4,8 @@
 
 English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compression for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 · build `#70b` codec 持久化维护版**，配套 **Pulse MemGuard v1.5.0**。
-[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r70b) · [对应源码与构建](source-r70b/README.md)
+当前发布 **Pulse2 · build `#90` 日用候选**，配套 **Pulse MemGuard v1.5.0**。
+[下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r90) · [对应源码与构建](source-r90/README.md)
 
 ---
 
@@ -17,6 +17,30 @@ English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compressio
 - 作者不对使用本仓库内容造成的任何直接或间接损失负责。
 
 ---
+
+## #90 改了什么
+
+#90 是 `#79` 研究线的日用候选，相对手机此前的 `#73` 累计带入四项回收侧改动和一处缺页路径修复：
+
+- 持久批次：把跨 `shrink_folio_list()` 调用的待压出页攒成整批，减少批次数和空转。
+- 提前归还：已提交的页在压缩完成后立即交还，不再等整批收尾。
+- 部分收割：worker 压完一页就允许回收方取走，缩短 folio 持有时间。
+- 紧急异步：`kswapd` 处于紧急优先级时也允许走软件异步，`memcomp.async_urgent=1`。
+- 缺页等待修复：`mc16_load_resident()` 在等待 folio 锁时原本多持一个引用，导致回收方 `memcomp_release_folio_reclaim()` 看到 `refs=2` 而失败重试。改用 6.1 的 `folio_put_wait_locked()` 先放引用再等待后，定向 trace 中 `finalize` 由 `ok=0` 变为 `ok=1`。
+
+生产代码只动 `mm/vmscan.c`、`mm/memcomp.c`、`include/linux/memcomp.h`、
+`mm/memcomp/{storage,resident}.h`、`mm/internal.h`、`mm/filemap.c`；
+`.config` 与 `vmlinux.symvers` 和 `#73` 逐字节一致，没有新增或删除导出符号。
+累计差异见 `source-r90/patches/pulse2-r90-vs-r73.patch`。
+
+真机默认按 Zstd 混合异步启动：`memcomp.compressor=zstd`、`async_urgent=1`，
+kswapd 走软件异步，前台直接回收保持同步。MemGuard 保存的算法和同步/混合开关
+仍会覆盖内核默认值。
+
+已在 `.120` 真机写入 `boot_a` 并真重启：`compressor=zstd`、
+`async_enabled=1`、128 MiB 压出与稀疏回读通过、异步批次实际触发、
+`compress_fail`/`async_fail`/`oom_kill` 为 0。Wi‑Fi、移动数据和蓝牙驱动正常。
+详见 [#90 验证记录](memcomp 目录外的附件 `VERIFY-r90.md`)。
 
 ## #70b 改了什么
 
@@ -85,7 +109,7 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 
 内核版本串固定 `6.1.157-android14-11-o-gdb34703cc893`，**不加后缀**。`/system_dlkm/lib/modules/` 只有这一个目录名，加后缀会让 8 个 GKI 模块（`rfkill`、`tipc` 等）找不到，实测后果是 WiFi / 蓝牙 / 数据网全断。
 
-- **内存**：memcomp（#70b boot cmdline 默认 LZ4，可选 Zstd，重启生效）；MGLRU 默认开启；zram / zswap 关闭
+- **内存**：memcomp（#90 boot cmdline 默认 Zstd 混合异步；算法重启生效，同步/混合即时生效）；MGLRU 默认开启；zram / zswap 关闭
 - **压缩库**：LZ4 1.10.0（含 ARM64 v8 ASM 解压）、Zstd 1.6.0
 - **稳定性**：唤醒锁无超时语义、alarmtimer 负差值限制、TCP `kfree_rcu`、PCIe PME 超时放宽、F2FS 越界修复、UFS 上游修复、SSG `blkg` 引用、TCP Brutal `.release`
 - **网络**：BBRv3（默认仍 `cubic`）、TCP Brutal、BetterNet 的 netfilter 配置
@@ -98,12 +122,12 @@ ARM64 QEMU TCG，同一镜像、同一负载，四对反向顺序冷启动，全
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-70b.zip`。
+在支持 AnyKernel3 的刷机工具里选 `Pulse2-AK3-RMX3888-17.0.0.120-90.zip`。
 
 - 读 `ro.boot.slot_suffix`，默认刷当前槽；
 - 检测到 OTA 已安排下次从另一槽启动时，改刷目标槽；
 - 按目标槽完整 boot 的 SHA-256 校验白名单（`.120` 原厂、Pulse1、白名单内的 Pulse2）；
-- 支持从 #70、#69 及白名单内的历史 Pulse2 版本升级，重复安装 #70b 时直接退出；
+- 支持从 #73、#70b、#70、#69 及白名单内的历史 Pulse2 版本升级，重复安装 #90 时直接退出；
 - 只写 `boot_a` / `boot_b`，写完回读校验。
 
 ### 手动 dd
@@ -121,7 +145,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 
 ### 模块
 
-启用 NoMount 元模块后刷 `Pulse-MemGuard-v1.5.0.zip`。它只在 `ro.product.model = RMX3888` 上生效，改动两份 ColorOS 内存配置（`sys_osense_memory_config.xml`、`sys_memory_nirvana_config.xml`），屏蔽厂商主动 trim / 释放 / swap / cMem 对 memcomp 的干扰。卸载并重启即恢复。WebUI 显示实时统计、后台异步开关和算法选择；打开 `memcomp.codec_wait=1` 的 #70b 后，算法选择可在重启后保持。
+启用 NoMount 元模块后刷 `Pulse-MemGuard-v1.5.0.zip`。它只在 `ro.product.model = RMX3888` 上生效，改动两份 ColorOS 内存配置（`sys_osense_memory_config.xml`、`sys_memory_nirvana_config.xml`），屏蔽厂商主动 trim / 释放 / swap / cMem 对 memcomp 的干扰。卸载并重启即恢复。WebUI 显示实时统计、后台异步开关和算法选择；`memcomp.codec_wait=1` 的内核（#51 起）会让算法选择在重启后保持。
 
 ---
 
@@ -140,7 +164,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 
 历史 #66 真机记录：`_a` 槽 `dd` 写入并真重启 `boot_completed=1`；`wlan0`、`rmnet_data0` UP，modem `ONLINE`，`ping 223.5.5.5` 0% 丢包；`lsmod` 629；Zstd 后台异步正常。
 
-历史版本（`#29`–`#68`）的完整验证记录保留在各自的发布标签和仓库 `RELEASE-*.md` 中。
+历史版本（`#29`–`#70b`）的完整验证记录保留在各自的发布标签和仓库 `RELEASE-*.md` 中。
 
 ---
 
@@ -169,6 +193,7 @@ adb shell su -c "sha256sum /dev/block/by-name/boot$slot"
 | `#69` | 紧急 kswapd 回收改同步，轻压后台保留异步；四对高压回读 P99 降低 12–30% |
 | `#70` | Zstd 工作区单向分配，真机节省 4.34 MiB；回收策略不变 |
 | `#70b` | boot cmdline 补 `memcomp.codec_wait=1`，修复 MemGuard codec 持久化；内核载荷仍是 #70 |
+| `#90` | 持久批次、提前归还、部分收割、紧急异步，以及缺页等待期多余 folio 引用修复；真机默认 Zstd 混合异步 |
 
 ---
 

@@ -1,0 +1,1398 @@
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -86,6 +86,8 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(mm_vmscan_direct_reclaim_end);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(mm_vmscan_kswapd_wake);
+ 
++struct memcomp_deferred;
++
+ struct scan_control {
+ 	/* How many pages shrink_list() should reclaim */
+ 	unsigned long nr_to_reclaim;
+@@ -182,6 +184,9 @@
+ 
+ 	/* for recording the reclaimed slab by now */
+ 	struct reclaim_state reclaim_state;
++#ifdef CONFIG_MEMCOMP
++	struct memcomp_deferred *memcomp;
++#endif
+ 	ANDROID_VENDOR_DATA(1);
+ };
+ 
+@@ -1757,6 +1762,74 @@
+ }
+ 
+ #ifdef CONFIG_MEMCOMP
++static bool memcomp_early_free __ro_after_init;
++
++static int __init memcomp_early_free_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_early_free);
++}
++__setup("memcomp.early_free=", memcomp_early_free_setup);
++
++static bool memcomp_async_urgent __ro_after_init;
++
++static int __init memcomp_async_urgent_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_async_urgent);
++}
++__setup("memcomp.async_urgent=", memcomp_async_urgent_setup);
++
++#define MEMCOMP_EARLY_FREE_PAGES 16
++
++struct memcomp_free_batch {
++	struct list_head folios;
++	unsigned int sync_pages;
++	unsigned int deferred_pages;
++};
++
++static bool memcomp_free_bypass_active(void)
++{
++#if defined(CONFIG_TRACEPOINTS) && defined(CONFIG_ANDROID_VENDOR_HOOKS)
++	return trace_android_vh_free_unref_page_list_bypass_enabled();
++#else
++	return false;
++#endif
++}
++
++static void memcomp_queue_free(struct memcomp_free_batch *batch,
++			       struct list_head *fallback, struct folio *folio,
++			       bool deferred)
++{
++	if (!memcomp_early_free ||
++	    memcomp_free_bypass_active()) {
++		list_add(&folio->lru, fallback);
++		return;
++	}
++	list_add(&folio->lru, &batch->folios);
++	if (deferred)
++		batch->deferred_pages++;
++	else
++		batch->sync_pages++;
++}
++
++static void memcomp_drain_committed(struct memcomp_free_batch *batch,
++				     struct list_head *fallback)
++{
++	if (batch->sync_pages + batch->deferred_pages < MEMCOMP_EARLY_FREE_PAGES)
++		return;
++	if (memcomp_free_bypass_active()) {
++		list_splice_init(&batch->folios, fallback);
++	} else {
++		mem_cgroup_uncharge_list(&batch->folios);
++		try_to_unmap_flush();
++		free_unref_page_list(&batch->folios);
++		if (list_empty(&batch->folios))
++			memcomp_count_early_free(batch->sync_pages, batch->deferred_pages);
++		INIT_LIST_HEAD(&batch->folios);
++	}
++	batch->sync_pages = 0;
++	batch->deferred_pages = 0;
++}
++
+ /*
+  * Anonymous folios shrink_folio_list() has reserved and unmapped for
+  * memcomp, kept back to be compressed together on a compressor that
+@@ -1779,6 +1852,11 @@
+ 	struct list_head folios;
+ 	unsigned int nr_pages;
+ 	struct memcomp_async *async;
++	u8 first_req[MEMCOMP_ASYNC_PAGES];
++	unsigned int consumed;
++	bool submitted;
++	enum memcomp_reclaim_source source;
++	struct mem_cgroup *target_memcg;
+ };
+ 
+ struct memcomp_deferred {
+@@ -1787,15 +1865,86 @@
+ 	struct memcomp_deferred_batch busy;
+ 	enum memcomp_reclaim_source source;
+ 	struct mem_cgroup *target_memcg;
+-	/* Where shrink_folio_list() puts what it frees and what it keeps. */
++	/* This scan owns the output lists while a batch survives a call. */
++	struct list_head deferred_free;
++	struct memcomp_free_batch deferred_early;
++	struct list_head deferred_ret;
++	struct reclaim_stat deferred_stat;
+ 	struct list_head *free_folios;
++	struct memcomp_free_batch *early_free;
+ 	struct list_head *ret_folios;
+ 	struct reclaim_stat *stat;
+ 	/* Urgent reclaim pays the synchronous tail to make progress now. */
+ 	bool urgent;
++	bool persistent;
+ 	unsigned int nr_reclaimed;
+ };
+ 
++static void memcomp_deferred_reset_batch(struct memcomp_deferred_batch *batch)
++{
++	INIT_LIST_HEAD(&batch->folios);
++	batch->nr_pages = 0;
++	batch->async = NULL;
++	batch->consumed = 0;
++	batch->submitted = false;
++	batch->source = MEMCOMP_RECLAIM_DIRECT;
++	batch->target_memcg = NULL;
++}
++
++static void memcomp_deferred_init(struct memcomp_deferred *d)
++{
++	memset(d, 0, sizeof(*d));
++	memcomp_deferred_reset_batch(&d->fill);
++	memcomp_deferred_reset_batch(&d->busy);
++	INIT_LIST_HEAD(&d->deferred_free);
++	INIT_LIST_HEAD(&d->deferred_early.folios);
++	INIT_LIST_HEAD(&d->deferred_ret);
++	d->free_folios = &d->deferred_free;
++	d->early_free = &d->deferred_early;
++	d->ret_folios = &d->deferred_ret;
++	d->stat = &d->deferred_stat;
++}
++
++static void memcomp_deferred_bind(struct memcomp_deferred *d,
++				  enum memcomp_reclaim_source source,
++				  struct mem_cgroup *target_memcg,
++				  bool urgent, bool persistent)
++{
++	d->source = source;
++	d->target_memcg = target_memcg;
++	d->urgent = urgent;
++	d->persistent = persistent;
++	d->nr_reclaimed = 0;
++}
++
++static void memcomp_deferred_drain(struct memcomp_deferred *d,
++				   struct list_head *free_folios,
++				   struct list_head *ret_folios,
++				   struct reclaim_stat *stat)
++{
++	if (d->deferred_early.sync_pages ||
++	    d->deferred_early.deferred_pages)
++		memcomp_count_early_free(d->deferred_early.sync_pages,
++					 d->deferred_early.deferred_pages);
++	list_splice_init(&d->deferred_early.folios, free_folios);
++	d->deferred_early.sync_pages = 0;
++	d->deferred_early.deferred_pages = 0;
++	list_splice_init(&d->deferred_free, free_folios);
++	list_splice_init(&d->deferred_ret, ret_folios);
++	stat->nr_dirty += d->deferred_stat.nr_dirty;
++	stat->nr_unqueued_dirty += d->deferred_stat.nr_unqueued_dirty;
++	stat->nr_congested += d->deferred_stat.nr_congested;
++	stat->nr_writeback += d->deferred_stat.nr_writeback;
++	stat->nr_immediate += d->deferred_stat.nr_immediate;
++	stat->nr_pageout += d->deferred_stat.nr_pageout;
++	stat->nr_activate[0] += d->deferred_stat.nr_activate[0];
++	stat->nr_activate[1] += d->deferred_stat.nr_activate[1];
++	stat->nr_ref_keep += d->deferred_stat.nr_ref_keep;
++	stat->nr_unmap_fail += d->deferred_stat.nr_unmap_fail;
++	stat->nr_lazyfree_fail += d->deferred_stat.nr_lazyfree_fail;
++	memset(&d->deferred_stat, 0, sizeof(d->deferred_stat));
++}
++
+ /*
+  * Whether a folio about to be unmapped for its store can be kept back in @d,
+  * which takes a batch for it if it has none.  memcomp_defer() then keeps
+@@ -1811,7 +1960,8 @@
+ 	 * inline avoids the queue-and-wait tail without costing anything
+ 	 * elsewhere.  kswapd keeps the asynchronous path.
+ 	 */
+-	if (d->source != MEMCOMP_RECLAIM_KSWAPD || d->urgent)
++	if (d->source != MEMCOMP_RECLAIM_KSWAPD ||
++	    (d->urgent && !memcomp_async_urgent))
+ 		return false;
+ 	if (folio_nr_pages(folio) > MEMCOMP_ASYNC_PAGES)
+ 		return false;
+@@ -1822,7 +1972,9 @@
+ 
+ static void memcomp_store_deferred(struct memcomp_deferred *d,
+ 				   struct memcomp_async *async,
+-				   struct folio *folio)
++				   struct folio *folio, unsigned int first,
++				   enum memcomp_reclaim_source source,
++				   struct mem_cgroup *target_memcg)
+ {
+ 	unsigned int nr_pages = folio_nr_pages(folio);
+ 	struct memcomp_reclaim_ctx *ctx;
+@@ -1836,8 +1988,8 @@
+ 	 * The lease is not held through the wait; there are few of them.  A
+ 	 * folio of a batch too small to have been submitted is compressed here.
+ 	 */
+-	ctx = memcomp_reclaim_ctx_get(nr_pages, d->source);
+-	if (!memcomp_store_after_unmap_async(folio, &ctx, async)) {
++	ctx = memcomp_reclaim_ctx_get(nr_pages, source);
++	if (!memcomp_store_after_unmap_index(folio, &ctx, async, first)) {
+ 		memcomp_rollback_folio(folio);
+ 		goto activate;
+ 	}
+@@ -1849,22 +2001,17 @@
+ 		memcomp_finish_fail(folio, nr_pages);
+ 		goto activate;
+ 	}
+-	if (!memcomp_release_folio_reclaim(folio, d->target_memcg)) {
++	if (!memcomp_release_folio_reclaim(folio, target_memcg)) {
+ 		memcomp_finish_fail(folio, nr_pages);
+ 		goto keep;
+ 	}
+ 	folio_unlock(folio);
+ 	d->nr_reclaimed += nr_pages;
+-	/*
+-	 * 6.1: no folio_batch/free_unref_folios() and no deferred split;
+-	 * shrink_folio_list() frees @free_folios once at the end, as it does
+-	 * for a folio stored synchronously.
+-	 */
+ 	trace_android_vh_folio_trylock_clear(folio);
+ 	if (unlikely(folio_test_large(folio)))
+ 		destroy_large_folio(folio);
+ 	else
+-		list_add(&folio->lru, d->free_folios);
++		memcomp_queue_free(d->early_free, d->free_folios, folio, true);
+ 	return;
+ 
+ activate:
+@@ -1882,7 +2029,10 @@
+ 	}
+ keep:
+ 	folio_unlock(folio);
+-	list_add(&folio->lru, d->ret_folios);
++	if (d->persistent)
++		folio_putback_lru(folio);
++	else
++		list_add(&folio->lru, d->ret_folios);
+ }
+ 
+ /*
+@@ -1903,12 +2053,40 @@
+ 
+ 	memcomp_async_wait(b->async);
+ 	list_for_each_entry_safe(folio, next, &b->folios, lru) {
++		unsigned int first = b->submitted ? b->first_req[b->consumed++] :
++						   MEMCOMP_ASYNC_NO_REQ;
++
+ 		list_del(&folio->lru);
+-		memcomp_store_deferred(d, b->async, folio);
++		memcomp_store_deferred(d, b->async, folio, first, b->source,
++				       b->target_memcg);
+ 	}
+ 	memcomp_async_put(b->async);
+ 	b->async = NULL;
+ 	b->nr_pages = 0;
++	b->consumed = 0;
++	b->submitted = false;
++}
++
++static unsigned int memcomp_harvest_ready(struct memcomp_deferred *deferred)
++{
++	struct memcomp_deferred_batch *batch = &deferred->busy;
++	unsigned int ready, reclaimed = deferred->nr_reclaimed;
++
++	if (list_empty(&batch->folios))
++		return 0;
++	ready = memcomp_async_ready_prefix(batch->async);
++	while (ready && !list_empty(&batch->folios)) {
++		struct folio *folio = list_first_entry(&batch->folios, struct folio, lru);
++		unsigned int first = batch->first_req[batch->consumed];
++
++		if (first >= ready || folio_nr_pages(folio) > ready - first)
++			break;
++		batch->consumed++;
++		list_del(&folio->lru);
++		memcomp_store_deferred(deferred, batch->async, folio, first,
++				       batch->source, batch->target_memcg);
++	}
++	return deferred->nr_reclaimed - reclaimed;
+ }
+ 
+ /*
+@@ -1934,14 +2112,21 @@
+ 	 * the scan here and lets the store do it once.
+ 	 */
+ 	if (allow_async && fill->nr_pages >= MEMCOMP_DEFER_MIN_PAGES) {
++		unsigned int position = 0;
++
+ 		list_for_each_entry(folio, &fill->folios, lru)
+-			memcomp_async_submit(fill->async, folio);
++			fill->first_req[position++] =
++				memcomp_async_submit_index(fill->async, folio);
+ 		if (memcomp_async_worth_start(fill->async) &&
+ 		    memcomp_async_start(fill->async)) {
+ 			memcomp_store_batch(d, busy);
+ 			list_splice_init(&fill->folios, &busy->folios);
+ 			busy->nr_pages = fill->nr_pages;
+ 			busy->async = fill->async;
++			busy->source = fill->source;
++			busy->target_memcg = fill->target_memcg;
++			memcpy(busy->first_req, fill->first_req, position);
++			busy->submitted = true;
+ 			fill->nr_pages = 0;
+ 			fill->async = NULL;
+ 			return;
+@@ -1963,12 +2148,44 @@
+ /* Compress and store all @d has kept back, and give back its batches. */
+ static void memcomp_finish_deferred(struct memcomp_deferred *d)
+ {
+-	memcomp_submit_deferred(d, !list_empty(&d->busy.folios));
++	memcomp_submit_deferred(d, d->busy.submitted);
+ 	memcomp_store_batch(d, &d->busy);
+ 	memcomp_async_put(d->fill.async);
+ 	d->fill.async = NULL;
+ }
+ 
++static void memcomp_submit_full(struct memcomp_deferred *d)
++{
++	if (d->fill.nr_pages >= MEMCOMP_ASYNC_PAGES && d->fill.async)
++		memcomp_submit_deferred(d, true);
++}
++
++static void memcomp_flush_deferred(struct memcomp_deferred *d,
++				   struct scan_control *sc)
++{
++	LIST_HEAD(free_folios);
++	LIST_HEAD(ret_folios);
++	struct reclaim_stat stat = { };
++	unsigned int reclaimed;
++
++	memcomp_finish_deferred(d);
++	reclaimed = d->nr_reclaimed;
++	d->nr_reclaimed = 0;
++	memcomp_deferred_drain(d, &free_folios, &ret_folios, &stat);
++	mem_cgroup_uncharge_list(&free_folios);
++	try_to_unmap_flush();
++	free_unref_page_list(&free_folios);
++	while (!list_empty(&ret_folios)) {
++		struct folio *folio = lru_to_folio(&ret_folios);
++
++		list_del(&folio->lru);
++		folio_putback_lru(folio);
++	}
++	count_vm_events(PGACTIVATE, stat.nr_activate[0] +
++			 stat.nr_activate[1]);
++	sc->nr_reclaimed += reclaimed;
++}
++
+ /*
+  * Make room in @d for a folio of @nr_pages, submitting what it has if it is
+  * full.  A batch the compressor is done with is stored at once, so that its
+@@ -2008,6 +2225,13 @@
+ 	if (d->fill.nr_pages + nr_pages > MEMCOMP_ASYNC_PAGES ||
+ 	    !memcomp_may_defer(d, folio))
+ 		return false;
++	if (!d->fill.nr_pages) {
++		d->fill.source = d->source;
++		d->fill.target_memcg = d->target_memcg;
++	} else if (d->fill.source != d->source ||
++		   d->fill.target_memcg != d->target_memcg) {
++		return false;
++	}
+ 	list_add_tail(&folio->lru, &d->fill.folios);
+ 	d->fill.nr_pages += nr_pages;
+ 	return true;
+@@ -2036,20 +2260,27 @@
+ 	bool avail_is_low = mem_available_is_low();
+ #endif
+ #ifdef CONFIG_MEMCOMP
+-	struct memcomp_deferred mc_deferred = {
+-		.fill.folios = LIST_HEAD_INIT(mc_deferred.fill.folios),
+-		.busy.folios = LIST_HEAD_INIT(mc_deferred.busy.folios),
+-		.source = current_is_kswapd() ? MEMCOMP_RECLAIM_KSWAPD :
+-						MEMCOMP_RECLAIM_DIRECT,
+-		.target_memcg = sc->target_mem_cgroup,
+-		.free_folios = &free_folios,
+-		.ret_folios = &ret_folios,
+-		.stat = stat,
+-		.urgent = sc->priority < DEF_PRIORITY - 2,
+-	};
++	struct memcomp_deferred local_deferred;
++	struct memcomp_deferred *mc_deferred;
++
++	mc_deferred = sc->memcomp;
++	if (!mc_deferred) {
++		memcomp_deferred_init(&local_deferred);
++		mc_deferred = &local_deferred;
++	}
++	memcomp_deferred_bind(mc_deferred,
++			      current_is_kswapd() ? MEMCOMP_RECLAIM_KSWAPD :
++						    MEMCOMP_RECLAIM_DIRECT,
++			      sc->target_mem_cgroup,
++			      sc->priority < DEF_PRIORITY - 2,
++			      sc->memcomp != NULL);
+ #endif
+ 
+ 	memset(stat, 0, sizeof(*stat));
++#ifdef CONFIG_MEMCOMP
++	memcomp_deferred_drain(mc_deferred, &free_folios, &ret_folios,
++			       stat);
++#endif
+ 	cond_resched();
+ 	do_demote_pass = can_demote(pgdat->node_id, sc);
+ 
+@@ -2067,6 +2298,16 @@
+ 		enum memcomp_reclaim_source memcomp_source;
+ 		bool memcomp_reserved = false;
+ 		bool memcomp_stored = false;
++		bool memcomp_committed = false;
++
++		if (unlikely(memcomp_early_free)) {
++			unsigned int harvested = memcomp_harvest_ready(mc_deferred);
++
++			if (harvested)
++				memcomp_count_partial_harvest(harvested);
++			memcomp_drain_committed(mc_deferred->early_free,
++						&free_folios);
++		}
+ #endif
+ 
+ 		cond_resched();
+@@ -2335,7 +2576,7 @@
+ 					goto memcomp_fallback_swap;
+ 				}
+ 				memcomp_reserved = true;
+-				memcomp_defer_room(&mc_deferred, nr_pages);
++				memcomp_defer_room(mc_deferred, nr_pages);
+ 				memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
+ 									      memcomp_source);
+ 				if (!memcomp_ctx) {
+@@ -2493,7 +2734,7 @@
+ #ifdef CONFIG_MEMCOMP
+ 			/* Or flushed and stored with others, below. */
+ 			if (memcomp_reserved &&
+-			    !memcomp_may_defer(&mc_deferred, folio)) {
++			    !memcomp_may_defer(mc_deferred, folio)) {
+ 				try_to_unmap_flush();
+ 				if (folio_mapped(folio)) {
+ 					memcomp_count_unmap_fail(nr_pages);
+@@ -2518,7 +2759,7 @@
+ 
+ 		if (memcomp_reserved && !memcomp_stored &&
+ 		    !folio_mapped(folio)) {
+-			if (memcomp_defer(&mc_deferred, folio)) {
++			if (memcomp_defer(mc_deferred, folio)) {
+ 				memcomp_reclaim_ctx_put(memcomp_ctx);
+ 				continue;
+ 			}
+@@ -2713,6 +2954,7 @@
+ #endif
+ 				goto keep_locked;
+ #ifdef CONFIG_MEMCOMP
++			memcomp_committed = true;
+ 		}
+ #endif
+ 
+@@ -2740,7 +2982,13 @@
+ 						nr_reclaimed);
+ #endif
+ 			destroy_large_folio(folio);
+-		} else
++		}
++#ifdef CONFIG_MEMCOMP
++		else if (memcomp_committed)
++			memcomp_queue_free(mc_deferred->early_free, &free_folios,
++					    folio, false);
++#endif
++		else
+ 			list_add(&folio->lru, &free_folios);
+ 		continue;
+ 
+@@ -2797,10 +3045,14 @@
+ 	}
+ 	/* 'folio_list' is always empty here */
+ #ifdef CONFIG_MEMCOMP
+-
+-	memcomp_finish_deferred(&mc_deferred);
+-	nr_reclaimed += mc_deferred.nr_reclaimed;
+-	mc_deferred.nr_reclaimed = 0;
++	if (mc_deferred->persistent)
++		memcomp_submit_full(mc_deferred);
++	else
++		memcomp_finish_deferred(mc_deferred);
++	nr_reclaimed += mc_deferred->nr_reclaimed;
++	mc_deferred->nr_reclaimed = 0;
++	memcomp_deferred_drain(mc_deferred, &free_folios, &ret_folios,
++			       stat);
+ #endif
+ 
+ 	/* Migrate folios selected for demotion */
+@@ -8781,11 +9033,18 @@
+ 		.order = order,
+ 		.may_unmap = 1,
+ 	};
++#ifdef CONFIG_MEMCOMP
++	struct memcomp_deferred mc_deferred;
++#endif
+ #if defined(CONFIG_CONT_PTE_HUGEPAGE) && CONFIG_POOL_ASYNC_RECLAIM
+ 	s64 time;
+ 	s64 reclaim_seq;
+ #endif
+ 
++#ifdef CONFIG_MEMCOMP
++	memcomp_deferred_init(&mc_deferred);
++	sc.memcomp = &mc_deferred;
++#endif
+ 	set_task_reclaim_state(current, &sc.reclaim_state);
+ 	psi_memstall_enter(&pflags);
+ 	__fs_reclaim_acquire(_THIS_IP_);
+@@ -8984,10 +9243,12 @@
+ 			sc.priority--;
+ 	} while (sc.priority >= 1);
+ 
++out:
++#ifdef CONFIG_MEMCOMP
++	memcomp_flush_deferred(&mc_deferred, &sc);
++#endif
+ 	if (!sc.nr_reclaimed)
+ 		pgdat->kswapd_failures++;
+-
+-out:
+ 	clear_reclaim_active(pgdat, highest_zoneidx);
+ #if defined(CONFIG_CONT_PTE_HUGEPAGE) && CONFIG_POOL_ASYNC_RECLAIM
+ 	if (sc.gfp_mask & POOL_USER_ALLOC_MASK) {
+--- a/mm/memcomp.c
++++ b/mm/memcomp.c
+@@ -332,6 +332,13 @@
+ 	unsigned long element;
+ };
+ 
++#ifdef CONFIG_MEMCOMP_KUNIT_TEST
++struct memcomp_kunit_worker_pause {
++	struct completion reached[2];
++	struct completion resume[2];
++};
++#endif
++
+ struct memcomp_async {
+ 	/* Requests not yet done, plus one until the batch is waited for. */
+ 	atomic_t pending;
+@@ -347,6 +354,12 @@
+ 	unsigned int nr;
+ 	/* Of @nr, the pages that need the compressor rather than being fill. */
+ 	unsigned int compressible_pages;
++	unsigned int ready_nr;
++	unsigned long folio_ends;
++	bool partial;
++#ifdef CONFIG_MEMCOMP_KUNIT_TEST
++	struct memcomp_kunit_worker_pause *kunit_pause;
++#endif
+ 	/* When the batch was handed to the software worker, if it was. */
+ 	ktime_t queued_at;
+ 	struct memcomp_async_req reqs[MEMCOMP_ASYNC_PAGES];
+@@ -626,6 +639,13 @@
+  */
+ static bool memcomp_shmem_on __read_mostly = true;
+ static bool memcomp_async_on __read_mostly = true;
++static bool memcomp_partial_harvest __ro_after_init;
++
++static int __init memcomp_partial_harvest_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_partial_harvest);
++}
++__setup("memcomp.partial_harvest=", memcomp_partial_harvest_setup);
+ 
+ static int __init memcomp_async_setup(char *str)
+ {
+@@ -1200,6 +1220,7 @@
+ static void *mc16_kunit_storage_alloc(size_t bytes, gfp_t gfp,
+ 				      struct obj_cgroup *objcg);
+ static void mc16_kunit_queue_rcu(struct rcu_head *head, rcu_callback_t func);
++static void mc16_kunit_retire_window(struct memcomp_ref *ref);
+ #endif
+ #include "memcomp/storage.h"
+ #ifdef CONFIG_MEMCOMP_KUNIT_TEST
+@@ -2751,7 +2772,7 @@
+ 		return -EBUSY;
+ 
+ 	idx = __ffs(available);
+-	__clear_bit(idx, free_mask);
++	WRITE_ONCE(*free_mask, *free_mask & ~BIT(idx));
+ 	return idx;
+ }
+ 
+@@ -2761,7 +2782,7 @@
+ 	if (test_bit(idx, free_mask))
+ 		return false;
+ 
+-	__set_bit(idx, free_mask);
++	WRITE_ONCE(*free_mask, *free_mask | BIT(idx));
+ 	return true;
+ }
+ 
+@@ -3156,7 +3177,7 @@
+ 	 * The test itself must stay: releasing ctx->lock for a context we no
+ 	 * longer own would unlock a mutex held by another task.
+ 	 */
+-	if (WARN_ON_ONCE(test_bit(idx, &memcomp_comp_ctx_free)))
++	if (WARN_ON_ONCE(READ_ONCE(memcomp_comp_ctx_free) & BIT(idx)))
+ 		return;
+ 
+ 	borrowed = ctx->borrowed;
+@@ -5070,6 +5091,12 @@
+ 	async->nr = 0;
+ 	async->compressible_pages = 0;
+ 	async->queued_at = 0;
++	async->ready_nr = 0;
++	async->folio_ends = 0;
++	async->partial = false;
++#ifdef CONFIG_MEMCOMP_KUNIT_TEST
++	async->kunit_pause = NULL;
++#endif
+ 	return async;
+ }
+ 
+@@ -5238,6 +5265,18 @@
+ 	return true;
+ }
+ 
++unsigned int memcomp_async_submit_index(struct memcomp_async *async,
++				       struct folio *folio)
++{
++	unsigned int first = async ? async->nr : MEMCOMP_ASYNC_NO_REQ;
++
++	if (!memcomp_async_submit(async, folio))
++		return MEMCOMP_ASYNC_NO_REQ;
++	if (memcomp_partial_harvest && async->software_tfm)
++		async->folio_ends |= BIT(async->nr - 1);
++	return first;
++}
++
+ static void memcomp_async_software_work(struct work_struct *work)
+ {
+ 	struct memcomp_async *async = container_of(work, struct memcomp_async,
+@@ -5257,7 +5296,7 @@
+ 		void *source;
+ 
+ 		if (request->same_filled)
+-			continue;
++			goto publish;
+ 		source = kmap_local_page(sg_page(&request->src));
+ 		request->len = MEMCOMP_MAX_COMPRESSED_SIZE;
+ #if IS_BUILTIN(CONFIG_CRYPTO_ZSTD)
+@@ -5270,6 +5309,15 @@
+ 							    &request->len);
+ #endif
+ 		kunmap_local(source);
++publish:
++		if (async->partial && (async->folio_ends & BIT(i)))
++			smp_store_release(&async->ready_nr, i + 1);
++#ifdef CONFIG_MEMCOMP_KUNIT_TEST
++		if (async->kunit_pause && i < ARRAY_SIZE(async->kunit_pause->reached)) {
++			complete(&async->kunit_pause->reached[i]);
++			wait_for_completion(&async->kunit_pause->resume[i]);
++		}
++#endif
+ 	}
+ 	memcomp_async_note_ns(start, ktime_get(), &memcomp_async_work_ns,
+ 			      &memcomp_async_work_max_ns);
+@@ -5317,6 +5365,7 @@
+ 		return true;	/* acomp requests were submitted directly */
+ 
+ 	atomic_inc(&async->pending);
++	async->partial = memcomp_partial_harvest;
+ 	async->queued_at = ktime_get();
+ 	if (queue_work_on(raw_smp_processor_id(),
+ 			   memcomp_async_pool.software_wq, &async->work)) {
+@@ -5336,6 +5385,7 @@
+ 	memcomp_debug_inc(&memcomp_async_queue_fail);
+ 	flush_work(&async->work);
+ 	atomic_set(&async->pending, 1);
++	async->partial = false;
+ 	async->nr = 0;
+ 	return false;
+ }
+@@ -5371,29 +5421,27 @@
+ 	return !async || atomic_read(&async->pending) == 1;
+ }
+ 
++unsigned int memcomp_async_ready_prefix(struct memcomp_async *async)
++{
++	if (!async || !async->partial || memcomp_async_complete(async))
++		return 0;
++	return smp_load_acquire(&async->ready_nr);
++}
++
+ /*
+  * memcomp_store_after_unmap(), with the payloads @async made for @folio,
+  * if it made them.  A page whose request failed for any reason but the page
+  * not shrinking is compressed by the store itself.
+  */
+-bool memcomp_store_after_unmap_async(struct folio *folio,
+-				     struct memcomp_reclaim_ctx **ctxp,
+-					 struct memcomp_async *async)
++static bool memcomp_store_after_unmap_results(struct folio *folio,
++				      struct memcomp_reclaim_ctx **ctxp,
++				      const struct memcomp_async_req *precomp)
+ {
+-	const struct memcomp_async_req *precomp = NULL;
+-	unsigned int nr_pages = folio_nr_pages(folio);
+ 	unsigned int compressed_pages = 0;
+-	unsigned int i;
+ 
+-	for (i = 0; async && i < async->nr; i++) {
+-		if (async->reqs[i].folio != folio)
+-			continue;
+-		/* Taken in a row for the folio, which cannot have split. */
+-		if (!WARN_ON_ONCE(nr_pages > async->nr - i))
+-			precomp = &async->reqs[i];
+-		break;
+-	}
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
++	unsigned int i, nr_pages = folio_nr_pages(folio);
++
+ 	for (i = 0; precomp && i < nr_pages; i++) {
+ 		int ret = precomp[i].ret;
+ 
+@@ -5418,6 +5466,34 @@
+ 	return true;
+ }
+ 
++bool memcomp_store_after_unmap_index(struct folio *folio,
++				    struct memcomp_reclaim_ctx **ctxp,
++				    struct memcomp_async *async,
++				    unsigned int first)
++{
++	const struct memcomp_async_req *precomp = NULL;
++
++	if (async && first < async->nr &&
++	    !WARN_ON_ONCE(folio_nr_pages(folio) > async->nr - first))
++		precomp = &async->reqs[first];
++	return memcomp_store_after_unmap_results(folio, ctxp, precomp);
++}
++
++#ifdef CONFIG_MEMCOMP_KUNIT_TEST
++bool memcomp_store_after_unmap_async(struct folio *folio,
++				    struct memcomp_reclaim_ctx **ctxp,
++				    struct memcomp_async *async)
++{
++	unsigned int index;
++
++	for (index = 0; async && index < async->nr; index++) {
++		if (async->reqs[index].folio == folio)
++			break;
++	}
++	return memcomp_store_after_unmap_index(folio, ctxp, async, index);
++}
++#endif
++
+ static void memcomp_async_free_batch(struct memcomp_async *async)
+ {
+ 	unsigned int i;
+@@ -6068,6 +6144,23 @@
+ }
+ 
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
++static DEFINE_PER_CPU(u64, memcomp_early_free_batches);
++static DEFINE_PER_CPU(u64, memcomp_early_free_sync_pages);
++static DEFINE_PER_CPU(u64, memcomp_early_free_deferred_pages);
++static DEFINE_PER_CPU(u64, memcomp_partial_harvest_pages);
++
++void memcomp_count_partial_harvest(unsigned int pages)
++{
++	this_cpu_add(memcomp_partial_harvest_pages, pages);
++}
++
++void memcomp_count_early_free(unsigned int sync_pages, unsigned int deferred_pages)
++{
++	this_cpu_inc(memcomp_early_free_batches);
++	this_cpu_add(memcomp_early_free_sync_pages, sync_pages);
++	this_cpu_add(memcomp_early_free_deferred_pages, deferred_pages);
++}
++
+ /* The span upkeep part of execution_events, appended at @len. */
+ static ssize_t memcomp_span_events_show(char *buf, ssize_t len)
+ {
+@@ -6695,8 +6788,27 @@
+ static ssize_t execution_events_show(struct kobject *kobj,
+ 				     struct kobj_attribute *attr, char *buf)
+ {
+-	return mc16_metadata_events_show(buf,
++	u64 batches = 0, sync_pages = 0, deferred_pages = 0;
++	u64 harvested = 0;
++	ssize_t at;
++	int cpu;
++
++	for_each_possible_cpu(cpu) {
++		batches += READ_ONCE(per_cpu(memcomp_early_free_batches, cpu));
++		sync_pages += READ_ONCE(per_cpu(memcomp_early_free_sync_pages, cpu));
++		deferred_pages += READ_ONCE(per_cpu(memcomp_early_free_deferred_pages, cpu));
++		harvested += READ_ONCE(per_cpu(memcomp_partial_harvest_pages, cpu));
++	}
++	at = mc16_metadata_events_show(buf,
+ 		memcomp_span_events_show(buf, __execution_events_show(buf)));
++	return at + sysfs_emit_at(buf, at,
++		"early_free_batches %llu\n"
++		"early_free_pages %llu\n"
++		"early_free_sync_pages %llu\n"
++		"early_free_deferred_pages %llu\n"
++		"partial_harvest_pages %llu\n",
++		batches, sync_pages + deferred_pages, sync_pages, deferred_pages,
++		harvested);
+ }
+ 
+ static ssize_t admission_events_show(struct kobject *kobj,
+--- a/include/linux/memcomp.h
++++ b/include/linux/memcomp.h
+@@ -77,6 +77,9 @@
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
+ void memcomp_count_initial_compress(void);
+ void memcomp_count_normal_swap_fallback(void);
++void memcomp_count_early_free(unsigned int sync_pages,
++			      unsigned int deferred_pages);
++void memcomp_count_partial_harvest(unsigned int pages);
+ #else
+ static inline void memcomp_count_initial_compress(void)
+ {
+@@ -85,6 +88,15 @@
+ static inline void memcomp_count_normal_swap_fallback(void)
+ {
+ }
++
++static inline void memcomp_count_early_free(unsigned int sync_pages,
++					   unsigned int deferred_pages)
++{
++}
++
++static inline void memcomp_count_partial_harvest(unsigned int pages)
++{
++}
+ #endif
+ void memcomp_reclaim_writeback_begin(int nid, int reclaim_idx);
+ void memcomp_reclaim_writeback_end(int nid);
+@@ -133,6 +145,14 @@
+ struct memcomp_async *memcomp_async_get_spare(void);
+ bool memcomp_async_submit(struct memcomp_async *async,
+ 			  struct folio *folio);
++#define MEMCOMP_ASYNC_NO_REQ MEMCOMP_ASYNC_PAGES
++unsigned int memcomp_async_submit_index(struct memcomp_async *async,
++				       struct folio *folio);
++unsigned int memcomp_async_ready_prefix(struct memcomp_async *async);
++bool memcomp_store_after_unmap_index(struct folio *folio,
++				    struct memcomp_reclaim_ctx **ctxp,
++				    struct memcomp_async *async,
++				    unsigned int first);
+ bool memcomp_async_start(struct memcomp_async *async);
+ bool memcomp_async_worth_start(struct memcomp_async *async);
+ void memcomp_async_discard(struct memcomp_async *async);
+--- a/mm/memcomp/storage.h
++++ b/mm/memcomp/storage.h
+@@ -70,8 +70,6 @@
+ 	atomic_t segment_live[MC16_SEGMENTS];
+ 	u8 reserved[8];
+ 	u64 *shadows[MC16_SEGMENTS];
+-	atomic_t publish_refs;
+-	raw_spinlock_t publish_lock;
+ };
+ 
+ enum mc16_key_kind {
+@@ -111,7 +109,6 @@
+ static_assert(offsetof(struct mc16_cluster, segment_live) == 112);
+ static_assert(offsetof(struct mc16_cluster, reserved) == 144);
+ static_assert(offsetof(struct mc16_cluster, shadows) == 152);
+-static_assert(offsetof(struct mc16_cluster, publish_refs) == 216);
+ static_assert(sizeof(struct memcomp_ref) == 24);
+ static_assert(MC16_SEGMENT_SLOTS * sizeof(struct mc16_slot) == 1024);
+ static_assert(MC16_SEGMENT_SLOTS * sizeof(u64) == 512);
+@@ -169,8 +166,6 @@
+ static unsigned long mc16_meta_shrinker_cursor = 1;
+ static void mc16_retained_age_work(struct work_struct *work);
+ static DECLARE_DEFERRABLE_WORK(mc16_retained_aging, mc16_retained_age_work);
+-static atomic_t mc16_reap_queued = ATOMIC_INIT(0);
+-static atomic_t mc16_reap_force = ATOMIC_INIT(0);
+ 
+ /* X protects the numeric sweep state; no iterator survives an unlock. */
+ static struct {
+@@ -179,7 +174,6 @@
+ 	bool active;
+ 	bool deadline_valid;
+ 	bool requested;
+-	bool force;
+ } mc16_aging = { .next_id = 1 };
+ 
+ static unsigned long mc16_aging_now(void)
+@@ -198,16 +192,7 @@
+ 	mod_delayed_work(system_unbound_wq, &mc16_retained_aging, delay);
+ }
+ 
+-/* Retire has no X: wake the batched reaper at most once for a burst. */
+-static void mc16_kick_reap(void)
+-{
+-	atomic_set(&mc16_reap_force, 1);
+-	if (atomic_xchg(&mc16_reap_queued, 1))
+-		return;
+-	mc16_queue_aging(0);
+-}
+-
+-static void __maybe_unused mc16_schedule_aging(void)
++static void mc16_schedule_aging(void)
+ {
+ 	unsigned long irqflags, now, delay;
+ 
+@@ -235,55 +220,23 @@
+ 
+ static inline bool mc16_retained_empty_inc_locked(void)
+ {
+-	unsigned long old;
++	unsigned long count;
+ 
+ 	lockdep_assert_held(&mc16_clusters.xa_lock);
+-	old = READ_ONCE(mc16_retained_empty_headers);
+-	while (cmpxchg(&mc16_retained_empty_headers, old, old + 1) != old)
+-		old = READ_ONCE(mc16_retained_empty_headers);
+-	return !old;
++	count = READ_ONCE(mc16_retained_empty_headers);
++	WRITE_ONCE(mc16_retained_empty_headers, count + 1);
++	return !count;
+ }
+ 
+ static inline void mc16_retained_empty_dec_locked(void)
+ {
+-	unsigned long old;
++	unsigned long count;
+ 
+ 	lockdep_assert_held(&mc16_clusters.xa_lock);
+-	old = READ_ONCE(mc16_retained_empty_headers);
+-	while (old && cmpxchg(&mc16_retained_empty_headers, old, old - 1) != old)
+-		old = READ_ONCE(mc16_retained_empty_headers);
+-	if (WARN_ON_ONCE(!old))
++	count = READ_ONCE(mc16_retained_empty_headers);
++	if (WARN_ON_ONCE(!count))
+ 		return;
+-}
+-
+-/* Retire is lockless: the count is a shrinker hint, not an invariant. */
+-static inline void mc16_retained_empty_inc(void)
+-{
+-	unsigned long old;
+-
+-	old = READ_ONCE(mc16_retained_empty_headers);
+-	while (cmpxchg(&mc16_retained_empty_headers, old, old + 1) != old)
+-		old = READ_ONCE(mc16_retained_empty_headers);
+-}
+-
+-static inline void mc16_retained_empty_dec(void)
+-{
+-	unsigned long old;
+-
+-	old = READ_ONCE(mc16_retained_empty_headers);
+-	while (old && cmpxchg(&mc16_retained_empty_headers, old, old - 1) != old)
+-		old = READ_ONCE(mc16_retained_empty_headers);
+-}
+-
+-static inline void mc16_retained_empty_dec_if(unsigned long condition)
+-{
+-	if (condition)
+-		mc16_retained_empty_dec();
+-}
+-
+-static inline void mc16_retained_empty_reap_one(void)
+-{
+-	mc16_retained_empty_dec();
++	WRITE_ONCE(mc16_retained_empty_headers, count - 1);
+ }
+ 
+ /* A real source objcg reference is held by record/caller/key in this scope. */
+@@ -599,8 +552,16 @@
+ static inline bool mc16_cluster_unowned_locked(struct mc16_cluster *cluster)
+ {
+ 	lockdep_assert_held(&mc16_clusters.xa_lock);
+-	return !atomic_read_acquire(&cluster->publish_refs) &&
+-	       !atomic_read(&cluster->live_slots);
++	return !atomic_read(&cluster->live_slots);
++}
++
++static inline bool mc16_retained_eligible_locked(struct mc16_cluster *cluster,
++						  unsigned long id)
++{
++	return cluster->id == id && mc16_cluster_unowned_locked(cluster) &&
++	       cluster->key->current_cluster == cluster && cluster->next &&
++	       cluster->next < MC16_CLUSTER_SLOTS && !cluster->eligible_slots &&
++	       list_empty(&cluster->fifo);
+ }
+ 
+ /* Return -1 to stop, zero to continue, or the next full-pass delay. */
+@@ -609,16 +570,19 @@
+ 				   unsigned int *checked)
+ {
+ 	bool complete = false;
+-	bool more = false;
+ 
+ 	lockdep_assert_held(&mc16_clusters.xa_lock);
+ 	*nr_detached = 0;
+ 	*checked = 0;
+ 	mc16_aging.requested = false;
+-	if (!mc16_aging.force && !mc16_aging.active && mc16_aging.deadline_valid &&
++	if (!READ_ONCE(mc16_retained_empty_headers)) {
++		mc16_aging.active = false;
++		mc16_aging.next_id = 1;
++		return -1;
++	}
++	if (!mc16_aging.active && mc16_aging.deadline_valid &&
+ 	    time_before(now, mc16_aging.not_before))
+ 		return mc16_aging.not_before - now;
+-	mc16_aging.force = false;
+ 	mc16_aging.active = true;
+ 
+ 	while (*checked < MC16_AGING_BATCH) {
+@@ -642,20 +606,14 @@
+ 		if (xa_is_value(entry) || xa_is_internal(entry))
+ 			goto next;
+ 		cluster = entry;
+-		if (cluster->id != id ||
+-		    !mc16_cluster_unowned_locked(cluster) || !cluster->next ||
+-		    (cluster->key->current_cluster == cluster &&
+-		     cluster->next < MC16_CLUSTER_SLOTS) ||
+-		    cluster->eligible_slots || !list_empty(&cluster->fifo))
++		if (!mc16_retained_eligible_locked(cluster, id))
+ 			goto next;
+ 		if (!(cluster->flags & MC16_CLUSTER_AGED)) {
+ 			cluster->flags |= MC16_CLUSTER_AGED;
+-			more = true;
+ 			goto next;
+ 		}
+-		mc16_retained_empty_reap_one();
+-		if (cluster->key->current_cluster == cluster)
+-			cluster->key->current_cluster = NULL;
++		mc16_retained_empty_dec_locked();
++		cluster->key->current_cluster = NULL;
+ 		__xa_erase(&mc16_clusters, cluster->id);
+ 		detached[(*nr_detached)++] = cluster;
+ next:
+@@ -666,13 +624,14 @@
+ 	if (complete) {
+ 		mc16_aging.next_id = 1;
+ 		mc16_aging.active = false;
+-		if (more) {
+-			mc16_aging.deadline_valid = false;
+-			return 0;
+-		}
+ 		mc16_aging.not_before = mc16_aging_now() + HZ;
+ 		mc16_aging.deadline_valid = true;
+ 	}
++	if (!READ_ONCE(mc16_retained_empty_headers)) {
++		mc16_aging.next_id = 1;
++		mc16_aging.active = false;
++		return -1;
++	}
+ 	return mc16_aging.active ? 0 : HZ;
+ }
+ 
+@@ -682,16 +641,12 @@
+ 	struct mc16_cluster *detached[MC16_AGING_BATCH];
+ 	unsigned long irqflags;
+ 	unsigned int checked, nr_detached, i;
+-	bool force;
+ 	long delay;
+ 
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
+ 	this_cpu_inc(mc16_storage_debug.aging_work_calls);
+ #endif
+-	atomic_set(&mc16_reap_queued, 0);
+-	force = atomic_xchg(&mc16_reap_force, 0);
+ 	xa_lock_irqsave(&mc16_clusters, irqflags);
+-	mc16_aging.force = force;
+ 	delay = mc16_aging_step_locked(mc16_aging_now(), detached,
+ 				       &nr_detached, &checked);
+ 	xa_unlock_irqrestore(&mc16_clusters, irqflags);
+@@ -702,10 +657,8 @@
+ 		this_cpu_inc(mc16_storage_debug.aging_detached);
+ #endif
+ 	}
+-	if (delay >= 0) {
+-		atomic_set(&mc16_reap_queued, 1);
++	if (delay >= 0)
+ 		mc16_queue_aging(delay);
+-	}
+ }
+ 
+ static unsigned long mc16_meta_shrinker_count(struct shrinker *shrinker,
+@@ -760,14 +713,9 @@
+ 			continue;
+ 		}
+ 		checked++;
+-		if (cluster->id == id &&
+-		    mc16_cluster_unowned_locked(cluster) && cluster->next &&
+-		    (cluster->key->current_cluster != cluster ||
+-		     cluster->next >= MC16_CLUSTER_SLOTS) &&
+-		    !cluster->eligible_slots && list_empty(&cluster->fifo)) {
+-			mc16_retained_empty_reap_one();
+-			if (cluster->key->current_cluster == cluster)
+-				cluster->key->current_cluster = NULL;
++		if (mc16_retained_eligible_locked(cluster, id)) {
++			mc16_retained_empty_dec_locked();
++			cluster->key->current_cluster = NULL;
+ 			__xa_erase(&mc16_clusters, id);
+ 			detached[nr_detached++] = cluster;
+ 		}
+@@ -789,8 +737,10 @@
+ /* refs is already zero; no caller may use slot/cluster after this function. */
+ static inline void mc16_retire_slot(struct memcomp_ref *ref)
+ {
+-	struct mc16_cluster *cluster;
+-	bool cluster_last;
++	struct mc16_segment_retire *retired = NULL;
++	struct mc16_cluster *cluster, *last = NULL;
++	bool segment_decremented, schedule_aging = false;
++	unsigned long irqflags;
+ 	unsigned int seg;
+ 
+ 	if (WARN_ON_ONCE(!ref || !ref->slot || !ref->cluster))
+@@ -803,14 +753,53 @@
+ 	    WARN_ON_ONCE(atomic_read(&cluster->segment_live[seg]) <= 0))
+ 		return;
+ 
+-	atomic_dec(&cluster->segment_live[seg]);
+-	cluster_last = atomic_dec_and_test(&cluster->live_slots);
+-	/* No cluster or slot dereference is permitted after the final decrement. */
+-	*ref = (struct memcomp_ref) { };
+-	if (cluster_last) {
+-		mc16_retained_empty_inc();
+-		mc16_kick_reap();
++	segment_decremented = atomic_add_unless(&cluster->segment_live[seg], -1, 1);
++#ifdef CONFIG_MEMCOMP_KUNIT_TEST
++	if (segment_decremented)
++		mc16_kunit_retire_window(ref);
++#endif
++	if (segment_decremented && atomic_add_unless(&cluster->live_slots, -1, 1)) {
++		*ref = (struct memcomp_ref) { };
++		return;
++	}
++
++	xa_lock_irqsave(&mc16_clusters, irqflags);
++	if (!segment_decremented && atomic_dec_and_test(&cluster->segment_live[seg]) &&
++	    cluster->next >= (seg + 1) * MC16_SEGMENT_SLOTS) {
++		retired = mc16_owner_alloc(sizeof(*retired), GFP_NOWAIT | __GFP_NOWARN,
++					   cluster->key->objcg);
++		if (retired) {
++			mc16_meta_alloc(MC16_META_DESCRIPTOR, retired);
++			retired->segment = cluster->segments[seg];
++			retired->shadows = cluster->shadows[seg];
++			smp_store_release(&cluster->segments[seg], NULL);
++			cluster->shadows[seg] = NULL;
++		} else {
++#ifdef CONFIG_MEMCOMP_DEBUG_STATS
++			this_cpu_inc(mc16_storage_debug.descriptor_failures);
++#endif
++		}
++	}
++	if (atomic_dec_and_test(&cluster->live_slots)) {
++		WARN_ON_ONCE(cluster->eligible_slots || !list_empty(&cluster->fifo));
++		if (cluster->key->current_cluster == cluster &&
++		    cluster->next < MC16_CLUSTER_SLOTS) {
++			schedule_aging = mc16_retained_empty_inc_locked();
++		} else {
++			if (cluster->key->current_cluster == cluster)
++				cluster->key->current_cluster = NULL;
++			__xa_erase(&mc16_clusters, cluster->id);
++			last = cluster;
++		}
+ 	}
++	xa_unlock_irqrestore(&mc16_clusters, irqflags);
++	*ref = (struct memcomp_ref) { };
++	if (schedule_aging)
++		mc16_schedule_aging();
++	if (retired)
++		mc16_queue_rcu(&retired->rcu, mc16_segment_rcu_free);
++	if (last)
++		mc16_queue_cluster(last);
+ }
+ 
+ /* Under X, return an aligned range wholly inside one segment/cluster. */
+@@ -891,31 +880,6 @@
+ 	smp_store_release(&cluster->next, index + nr);
+ }
+ 
+-/* Pinned cluster; X is not held and no other publisher can consume the range. */
+-static inline bool
+-mc16_try_publish_fast(struct mc16_cluster *cluster,
+-		      const struct mc16_reserve_request *request,
+-		      struct memcomp_ref refs[])
+-{
+-	unsigned int index, seg;
+-	unsigned long irqflags;
+-	bool published = false;
+-
+-	raw_spin_lock_irqsave(&cluster->publish_lock, irqflags);
+-	if (mc16_range(cluster, request->nr, &index)) {
+-		seg = index >> MC16_SEGMENT_SHIFT;
+-		if (cluster->segments[seg]) {
+-			mc16_retained_empty_dec_if(
+-				!atomic_read(&cluster->live_slots) &&
+-				READ_ONCE(cluster->next));
+-			mc16_publish_slots(cluster, request, index, refs);
+-			published = true;
+-		}
+-	}
+-	raw_spin_unlock_irqrestore(&cluster->publish_lock, irqflags);
+-	return published;
+-}
+-
+ /*
+  * P0: one X. P1: X1 preflight, source-owned allocation, X2 commit/cancel.
+  * No A/T/L, no reserve-local retry, no third X, no record-member put here.
+@@ -934,8 +898,8 @@
+ 	unsigned int nr = request->nr, nid = request->nid;
+ 	unsigned int index = 0, target_next = 0, target_id = 0, seg;
+ 	u32 private_id = 0;
+-	unsigned long irqflags, publish_flags;
+-	bool new_cluster, new_key, published, reserved = false;
++	unsigned long irqflags;
++	bool new_cluster, new_key, reserved = false;
+ 	u8 kind = request->kind;
+ 	unsigned short owner_id = request->owner_id;
+ 	int ret = 0;
+@@ -943,28 +907,26 @@
+ 
+ 	memset(refs, 0, sizeof(*refs) * nr);
+ 
+-retry:
+ 	xa_lock_irqsave(&mc16_clusters, irqflags);
+ 	key = mc16_key_find_id(objcg, nid, kind, request->zero_hint,
+ 			       owner_id);
+ 	cluster = key ? key->current_cluster : NULL;
+-	if (mc16_range(cluster, nr, &index)) {
+-		seg = index >> MC16_SEGMENT_SHIFT;
+-		if (cluster->segments[seg]) {
+-			atomic_inc(&cluster->publish_refs);
++	if (cluster) {
++		new_cluster = !mc16_range(cluster, nr, &index);
++		if (!new_cluster && cluster->segments[index >> MC16_SEGMENT_SHIFT]) {
++			if (!atomic_read(&cluster->live_slots) && cluster->next)
++				mc16_retained_empty_dec_locked();
+ 			cluster->flags &= ~MC16_CLUSTER_AGED;
++			mc16_publish_slots(cluster, request, index, refs);
+ 			xa_unlock_irqrestore(&mc16_clusters, irqflags);
+-			published = mc16_try_publish_fast(cluster, request, refs);
+-			atomic_dec_return_release(&cluster->publish_refs);
+-			if (published)
+-				return 0;
+-			goto retry;
++			return 0;
+ 		}
+-		new_cluster = false;
+ 		target_id = cluster->id;
+ 		target_next = cluster->next;
+ 	} else {
+ 		new_cluster = true;
++	}
++	if (new_cluster) {
+ 		/* NULL is converted internally to a private reserved marker. */
+ 		ret = mc16_private_id_alloc(&private_id);
+ 		if (ret) {
+@@ -972,10 +934,6 @@
+ 			return ret;
+ 		}
+ 		reserved = true;
+-		if (cluster) {
+-			target_id = cluster->id;
+-			target_next = cluster->next;
+-		}
+ 	}
+ 	new_key = !key;
+ 	/* Carry only scalar geometry and independently owned source identity. */
+@@ -1004,7 +962,6 @@
+ 		}
+ 		spare_cluster->metadata_bytes = ksize(spare_cluster);
+ 		INIT_LIST_HEAD(&spare_cluster->fifo);
+-		raw_spin_lock_init(&spare_cluster->publish_lock);
+ 	}
+ 	if (new_key) {
+ 		spare_key = mc16_key_alloc_id(objcg, nid, kind,
+@@ -1063,26 +1020,23 @@
+ 		}
+ 		key->clusters++;
+ 		if (replaced) {
+-			mc16_retained_empty_dec_if(replaced->next);
++			mc16_retained_empty_dec_locked();
+ 			__xa_erase(&mc16_clusters, replaced->id);
+ 		}
+ 		key->current_cluster = cluster;
+ 		index = 0;
+ 	}
+ 	seg = index >> MC16_SEGMENT_SHIFT;
+-	raw_spin_lock_irqsave(&cluster->publish_lock, publish_flags);
+ 	/* Publish the zeroed shadow array before either lookup publication. */
+ 	cluster->shadows[seg] = spare_shadows;
+ 	spare_shadows = NULL;
+ 	/* Pair with lookup acquire; only new, zeroed storage is installed. */
+ 	smp_store_release(&cluster->segments[seg], spare_segment);
+ 	spare_segment = NULL;
+-	mc16_retained_empty_dec_if(!new_cluster &&
+-				   !atomic_read(&cluster->live_slots) &&
+-				   cluster->next);
++	if (!new_cluster && !atomic_read(&cluster->live_slots) && cluster->next)
++		mc16_retained_empty_dec_locked();
+ 	cluster->flags &= ~MC16_CLUSTER_AGED;
+ 	mc16_publish_slots(cluster, request, index, refs);
+-	raw_spin_unlock_irqrestore(&cluster->publish_lock, publish_flags);
+ cancel:
+ 	if (reserved)
+ 		__xa_erase(&mc16_clusters, private_id);
+--- a/mm/memcomp/resident.h
++++ b/mm/memcomp/resident.h
+@@ -6,10 +6,27 @@
+ static inline vm_fault_t
+ mc16_resident_lock_or_retry(struct folio *folio, struct vm_fault *vmf)
+ {
++	vm_fault_t ret;
++
+ #ifdef CONFIG_MEMCOMP_KUNIT_TEST
+ 	KUNIT_STATIC_STUB_REDIRECT(mc16_resident_lock_or_retry, folio, vmf);
+ #endif
+-	return folio_lock_or_retry(folio, vmf);
++	might_sleep();
++	if (folio_trylock(folio))
++		return 0;
++	if (fault_flag_allow_retry_first(vmf->flags) &&
++	    !(vmf->flags & FAULT_FLAG_RETRY_NOWAIT)) {
++		int state = vmf->flags & FAULT_FLAG_KILLABLE ?
++			    TASK_KILLABLE : TASK_UNINTERRUPTIBLE;
++
++		release_fault_lock(vmf);
++		folio_put_wait_locked(folio, state);
++		return VM_FAULT_RETRY;
++	}
++	ret = __folio_lock_or_retry(folio, vmf);
++	if (ret)
++		folio_put(folio);
++	return ret;
+ }
+ 
+ /*
+@@ -24,8 +41,8 @@
+  *
+  * Success transfers this folio_get to the PTE. The producer's OWNER, resident
+  * hold and record anon_vma hold remain its responsibility. In particular this
+- * fault does not detach the head or put the producer's anon_vma. Retry inherits
+- * folio_lock_or_retry's fault-lock contract, including RETRY_NOWAIT retaining it.
++ * fault does not detach the head or put the producer's anon_vma. Retry consumes
++ * the folio reference and preserves folio_lock_or_retry's fault-lock contract.
+  */
+ static inline vm_fault_t
+ mc16_load_resident(struct vm_fault *vmf, struct memcomp_ref *ref, bool *handled)
+@@ -58,7 +75,6 @@
+ 
+ 	ret = mc16_resident_lock_or_retry(folio, vmf);
+ 	if (ret) {
+-		folio_put(folio);
+ 		mc16_ref_put(ref);
+ 		return ret;
+ 	}
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -230,6 +230,7 @@
+  */
+ int isolate_lru_page(struct page *page);
+ int folio_isolate_lru(struct folio *folio);
++int folio_put_wait_locked(struct folio *folio, int state);
+ void putback_lru_page(struct page *page);
+ void folio_putback_lru(struct folio *folio);
+ extern void reclaim_throttle(pg_data_t *pgdat, enum vmscan_throttle_state reason);
+--- a/mm/filemap.c
++++ b/mm/filemap.c
+@@ -1590,7 +1590,7 @@
+  *
+  * Return: 0 if the folio was unlocked or -EINTR if interrupted by a signal.
+  */
+-static int folio_put_wait_locked(struct folio *folio, int state)
++int folio_put_wait_locked(struct folio *folio, int state)
+ {
+ 	return folio_wait_bit_common(folio, PG_locked, state, DROP);
+ }
