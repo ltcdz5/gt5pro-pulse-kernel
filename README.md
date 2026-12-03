@@ -4,7 +4,7 @@
 
 English: **memcomp 6.1 kernel port (Linux 6.1.157) with in-RAM memory compression for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 · build `#90` 日用候选**，配套 **Pulse MemGuard v1.5.0**。
+当前发布 **Pulse2 · build `#90` 日用候选**，配套 **Pulse 内核附加模块 v1.6.0**。
 [下载预发布与验证附件](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r90) · [对应源码与构建](source-r90/README.md)
 
 ---
@@ -145,7 +145,16 @@ adb shell 'su -c "sha256sum /dev/block/by-name/boot_a"'
 
 ### 模块
 
-启用 NoMount 元模块后刷 `Pulse-MemGuard-v1.5.0.zip`。它只在 `ro.product.model = RMX3888` 上生效，改动两份 ColorOS 内存配置（`sys_osense_memory_config.xml`、`sys_memory_nirvana_config.xml`），屏蔽厂商主动 trim / 释放 / swap / cMem 对 memcomp 的干扰。卸载并重启即恢复。WebUI 显示实时统计、后台异步开关和算法选择；`memcomp.codec_wait=1` 的内核（#51 起）会让算法选择在重启后保持。
+启用 NoMount 元模块后刷 `Pulse-Kernel-Addon-v1.6.0.zip`。它只在 `ro.product.model = RMX3888` 上生效，合并原 MemGuard 和主动回收：
+
+- 生成 `sys_osense_memory_config.xml` 与 `sys_memory_nirvana_config.xml` 两份配置，屏蔽厂商主动 trim / 释放 / swap / cMem 对 memcomp 的干扰，同时保留厂商交换、相机丢页缓存和 Nirvana 后台排名；
+- 通过 cgroup v2 `memory.reclaim` 对冷后台工作集做小批量主动回收，默认 `enabled=1`，沿用原模块的阈值、冷却和时间窗口；
+- WebUI 单页显示物理内存、Memcomp、厂商屏蔽、主动回收状态和控制项，不再有独立回收页；
+- 安装时自动停用旧的 `pulse_bg_retention` 与 `pulse_active_reclaim`，保留目录用于回退；卸载新模块时只恢复此前确被它停用的旧模块。
+
+旧版 `Pulse-MemGuard-v1.5.0.zip` 仍保留在 #90 Release，仅用于回退或历史对照。模块源码、构建说明和许可证见 [`addon-v1.6.0/README.md`](addon-v1.6.0/README.md)，验证记录见 [`VERIFY-addon-v1.6.0.md`](VERIFY-addon-v1.6.0.md)。
+
+模块 ZIP SHA-256：`153581846d45b732f8ed55fffa63a95af41a2232c6d0dfbd52b2576262ac9b6f`。主动回收是实验功能，未做长期稳定性、保活、功耗和帧时间专项；不要把它当成已证明的日用收益。
 
 ---
 

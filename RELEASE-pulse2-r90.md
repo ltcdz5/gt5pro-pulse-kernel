@@ -50,11 +50,30 @@ W3 未单独计时纯 PAGEOUT、记录调度探针样本或所有符合异步条
 - 构建：`.config`、`vmlinux.symvers` 与 #73 逐字节相同；`.120` 厂商模块 CRC 失配 0（490 / 439 / 60），既有缺失 28 / 28 / 0 无新增；两张 OEM 公钥均在 `Image` 内。
 - AK3：离线检查通过，支持从 #73 升级、重复安装提示已安装、未知 boot 拒绝，并只允许当前 `_a` 槽且无 OTA 切槽时写入 `boot_a`。本次真机写入用的是 `dd`，AK3 未在真机执行。
 
+## 配套模块更新 · Pulse 内核附加模块 v1.6.0
+
+本次在 #90 Release 增加新的配套 KernelSU 模块，**不改变内核镜像**：
+
+- 合并原 `Pulse 内存管理屏蔽 v1.5.0` 与 `Pulse 主动回收 v0.1.2`，模块 ID 改为 `pulse_kernel_addon`。
+- 保留两份 ColorOS 内存配置覆盖，继续由 NoMount 元模块挂载；保留厂商交换、相机丢页缓存和 Nirvana 后台排名。
+- 增加用户态主动回收控制器，通过 cgroup v2 `memory.reclaim` 回收冷后台工作集；默认 `enabled=1`，沿用原配置。
+- WebUI 合并为单页：顶部“内存概览”显示可用内存仪表盘、内存/CPU PSI、主动回收状态和统计；下方显示分组配置、启停/检查/重启、趋势和日志。
+- 安装时停用旧的 `pulse_bg_retention` 与 `pulse_active_reclaim`，保留目录用于回退；卸载新模块时只恢复此前确被它停用的旧模块。
+
+已在 `.120` 真机通过 `ksud module install` 安装并重启：`pulse_kernel_addon` 启用，主动回收守护进程运行，配置从旧模块迁移且内容一致，两份 XML 与 `/my_stock` 读回一致，`compressor=zstd`、`async_enabled=1` 未变。WebUI 单页 412 px 渲染检查通过。主动回收是实验功能；本轮可用内存较高，未触发实际回收动作，未做长期稳定性、60 应用保活、功耗和帧时间专项。
+
+模块 ZIP SHA-256：`153581846d45b732f8ed55fffa63a95af41a2232c6d0dfbd52b2576262ac9b6f`。源码包 SHA-256：`64918beea614cea2e6736b2a20611df3927bff62442da5ca85445ee61e5bc22e`。完整记录见 `VERIFY-addon-v1.6.0.md`。
+
 ## 下载和回退
 
 - `Pulse2-AK3-RMX3888-17.0.0.120-90.zip`：AK3 安装包，不自动备份。
 - `boot-pulse2-r90-full.img`：完整 boot；`boot-pulse2-r90-small.img`：仅用于临时引导。完整 boot 沿用底包 AVB 元数据，不代表通过原厂签名验证。
 - `pulse2-r90-source.tar.gz`：对应源码、构建脚本、配置和累计补丁。
+- `Pulse-Kernel-Addon-v1.6.0.zip`：新的配套 KernelSU 模块，合并内存管理屏蔽与主动回收。
+- `Pulse-Kernel-Addon-v1.6.0-source.tar.gz`：模块源码、脚本、WebUI 和配置。
+- `VERIFY-addon-v1.6.0.md`：模块安装、真机状态、WebUI 和离线验证记录。
+- `sha256sums-addon-v1.6.0.txt`：模块 ZIP 与源码包校验值。
+- `Pulse-MemGuard-v1.5.0.zip`：旧版 MemGuard，仅保留作回退或历史对照。
 - 回退：刷前备份目标槽 boot。本次真机刷入前的 `boot_a` 副本（`a0e6304a…`）只保留在本地和测试设备上，不在附件中。
 - 校验见 `sha256sums-r90.txt`；完整 boot 的 SHA-256 为 `22d25086efa4c3af838066ae14282092118ffe61ed877c2cf1f434d7e1ee4908`。
 

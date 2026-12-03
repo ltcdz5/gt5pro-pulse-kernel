@@ -2,3 +2,10 @@
 *.sh text eol=lf
 *.patch text eol=lf
 source-*/config.* -text
+addon-v1.6.0/module.prop text eol=lf
+addon-v1.6.0/config/* text eol=lf
+addon-v1.6.0/webroot/*.js text eol=lf
+addon-v1.6.0/webroot/*.css text eol=lf
+addon-v1.6.0/webroot/*.html text eol=lf
+addon-v1.6.0/webroot/*.txt text eol=lf
+addon-v1.6.0/webroot/*.woff2 binary

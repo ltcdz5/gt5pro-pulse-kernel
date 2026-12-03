@@ -3,3 +3,5 @@ dist/
 *.img
 *.zip
 upload.log
+addon-v1.6.0/bin/
+__pycache__/
