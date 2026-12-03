@@ -2,6 +2,8 @@
 
 以 `#79` 研究线为基线，加一处缺页等待期 folio 引用的最小修复。相对手机此前运行的 `#73`，累计带入持久批次、提交前提前归还、部分收割和紧急 kswapd 异步；生产代码只动 7 个文件，配置与 `vmlinux.symvers` 和 `#73` 逐字节一致，没有新增或删除导出符号。
 
+**数据口径：** 下面“电脑模拟性能对照”里的全部数字来自 PC 上的 ARM64 QEMU TCG，不是手机真机测试结果；手机真机只验证启动、功能、128 MiB 压出/回读和资源状态。两类数据不能直接混用，也不能把 QEMU 数值当作手机帧时间、功耗或温升。
+
 ## 相对 #73 的累计改动
 
 - 持久批次跨 `shrink_folio_list()` 调用保留，减少批次空转。
@@ -10,9 +12,9 @@
 - `kswapd` 紧急优先级也允许软件异步（`memcomp.async_urgent=1`）；前台直接回收保持同步。
 - 缺页等待不再多持 folio 引用：`mc16_load_resident()` 改用 `folio_put_wait_locked()`，定向 trace 中 `memcomp_release_folio_reclaim()` 由 `refs=2 / ok=0` 变为 `refs=1 / ok=1`。
 
-## 快速性能对照
+## 电脑模拟性能对照（ARM64 QEMU TCG，非真机）
 
-三组分别冷启动一次，复用同一份 W3 程序和固定种子的合成页。ARM64 QEMU TCG，4 vCPU、1 GiB、4 KiB 页、swappiness 60、MGLRU `3`、THP `never`。512 MiB 目标工作集加 512 MiB 独立压力，压力存活期间按随机次序回读。原厂组使用 `.120` 原厂 Image 和随固件分发的 `system_dlkm` ZRAM/zsmalloc 模块，LZ4、16 GiB、无 writeback。QEMU 未运行 ColorOS 用户态及 OPPO 私有 hybridswap 策略。三组目标页各校验 131,072 页，错误数均为 0，压力进程各抽查 4,096 页通过，均未 OOM。
+三组分别冷启动一次，复用同一份 W3 程序和固定种子的合成页。这是电脑模拟环境：ARM64 QEMU TCG，4 vCPU、1 GiB、4 KiB 页、swappiness 60、MGLRU `3`、THP `never`。512 MiB 目标工作集加 512 MiB 独立压力，压力存活期间按随机次序回读。原厂组使用 `.120` 原厂 Image 和随固件分发的 `system_dlkm` ZRAM/zsmalloc 模块，LZ4、16 GiB、无 writeback。QEMU 未运行 ColorOS 用户态及 OPPO 私有 hybridswap 策略。三组目标页各校验 131,072 页，错误数均为 0，压力进程各抽查 4,096 页通过，均未 OOM。下表的绝对值和百分比只用于同一 QEMU 环境内的横向比较，不代表手机实际表现。
 
 | 指标 | 原厂 ZRAM LZ4 | #73 LZ4 同步 | #90 Zstd 混合 | #90 对原厂 | #90 对 #73 |
 |---|---:|---:|---:|---:|---:|
@@ -41,14 +43,16 @@
 
 W3 未单独计时纯 PAGEOUT、记录调度探针样本或所有符合异步条件的页数，因此这些指标及异步覆盖百分比为 unavailable。此前的 760 MiB 逆序回读是另一负载，不与表中数据混算。单轮供日用选择参考；本轮没有测量 Android 帧时间或耗电。原始串口记录和指标见附件 `pulse2-r90-w3.zip`。
 
-## 验证
+## 手机真机验证（RMX3888 / ColorOS 17 `.120`）
 
 - 真机：`dd` 写入 `boot_a`，回读 `22d25086…` 一致；真重启后 `sys.boot_completed=1`、`uname -v` 为 `#90 SMP PREEMPT Thu Dec 3 00:54:56 CST 2026`。
 - 真机状态：`compressor=zstd`、`async_enabled=1`、`boot_compressor=locked`、无 swap；`lsmod` 628，Wi‑Fi、蓝牙、移动数据（NR_SA）正常，`ping` 无丢包。
-- 128 MiB 匿名页：`PASS` + `SPARSE-PASS`，回读哈希一致；异步批次 11,123、异步载荷 342,089；`compress_fail`/`async_fail`/`async_queue_fail`/`zs_fail`/`oom_kill` 全 0，`pending_pages=0`。
+- 128 MiB 匿名页：`PASS` + `SPARSE-PASS`，回读哈希一致；当次记录 `stat` 原始量 34.8→81.0 MB、压缩量 7.27→17.2 MB、池 8.0→18.5 MB；异步批次 698、异步载荷 21,863。`compress_fail`/`async_fail`/`async_queue_fail`/`zs_fail`/`oom_kill` 全 0，`pending_pages=0`。
 - 离线：QEMU 数据回读通过；KUnit（KASAN + Lockdep）44 通过、2 跳过、0 失败。
 - 构建：`.config`、`vmlinux.symvers` 与 #73 逐字节相同；`.120` 厂商模块 CRC 失配 0（490 / 439 / 60），既有缺失 28 / 28 / 0 无新增；两张 OEM 公钥均在 `Image` 内。
 - AK3：离线检查通过，支持从 #73 升级、重复安装提示已安装、未知 boot 拒绝，并只允许当前 `_a` 槽且无 OTA 切槽时写入 `boot_a`。本次真机写入用的是 `dd`，AK3 未在真机执行。
+
+真机未做 W3 大压力、帧时间、功耗、温升、60 应用保活或长期稳定性专项；这些项目不能用上面的 QEMU 表格代替。
 
 ## 配套模块更新 · Pulse 内核附加模块 v1.6.0
 
