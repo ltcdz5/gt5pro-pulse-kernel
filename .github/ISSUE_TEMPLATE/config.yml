@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用讨论
+    url: https://github.com/ltcdz5/gt5pro-pulse-kernel/discussions
+    about: 刷机经验、兼容性反馈和开放讨论
+  - name: 私有安全报告
+    url: https://github.com/ltcdz5/gt5pro-pulse-kernel/security/advisories/new
+    about: 不要公开提交安全漏洞细节

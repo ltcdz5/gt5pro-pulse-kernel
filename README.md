@@ -218,4 +218,4 @@ adb shell 'su -c "sha256sum /dev/block/by-name/boot_a"'
 | 本地 141 时期存档 | SSG 修复版 |
 | [osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) | AK3 模板，槽位逻辑参考 Natsu 的 AK3 |
 
-内核与仓库脚本：GPL-2.0。二次分发请保留原始来源和许可证。
+原创内核补丁、构建/发布脚本、附加模块与文档：GPL-2.0-only，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。内核补丁同时保留所修改文件的原始许可证；字体（Inter、Source Han Sans SC、Noto Sans SC）为 SIL OFL-1.1，见 `addon-v1.6.0/webroot/OFL-*.txt`。二次分发请保留原始来源和许可证。

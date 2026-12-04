@@ -1,0 +1,75 @@
+name: Bug 报告
+description: 报告启动、刷机、内存压缩、模块或 WebUI 问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索已有 Issue，并删除日志中的 IMEI、手机号、账号、密钥和他人隐私信息。
+  - type: input
+    id: device
+    attributes:
+      label: 设备与系统
+      description: 型号、ColorOS 版本、Android 版本
+      placeholder: RMX3888 / ColorOS 17.0.0.120(CN01) / Android 17
+    validations:
+      required: true
+  - type: input
+    id: kernel
+    attributes:
+      label: 内核版本
+      description: 请粘贴 `uname -v` 和 `uname -r`
+      placeholder: "#90 SMP PREEMPT ... / 6.1.157-android14-11-o-gdb34703cc893"
+    validations:
+      required: true
+  - type: dropdown
+    id: slot
+    attributes:
+      label: 当前槽位
+      options:
+        - _a
+        - _b
+        - 不确定
+    validations:
+      required: true
+  - type: input
+    id: module
+    attributes:
+      label: 附加模块版本
+      description: 如果问题与 MemGuard、主动回收或 WebUI 有关
+      placeholder: Pulse 内核附加模块 v1.6.0
+  - type: textarea
+    id: problem
+    attributes:
+      label: 问题描述
+      description: 发生了什么，预期是什么
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 尽量给出最短、可重复的步骤
+      placeholder: |
+        1. 刷入 ...
+        2. 重启 ...
+        3. 打开 ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志与截图
+      description: 只粘贴相关片段；大文件请用链接
+      render: shell
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 我已搜索现有 Issue，并确认不是重复问题
+          required: true
+        - label: 我已删除日志中的敏感信息
+          required: true
+        - label: 我理解这是测试内核，刷写和回退风险由我自行承担
+          required: true
