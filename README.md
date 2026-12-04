@@ -30,7 +30,7 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 | 项目 | 上游 | 本移植 |
 |---|---|---|
-| 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8650） |
+| 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8635 Nord 5 基线） |
 | 异步后端 | `crypto_acomp` | `acomp`，无 Zstd acomp 时回退到 workqueue 软件池 |
 | 异步来源 | 不区分回收来源 | 仅 kswapd 可异步；direct reclaim / `MADV_PAGEOUT` 同步 |
 | 尾批 | 统一提交 | 无重叠机会的尾批直接同步存储 |
