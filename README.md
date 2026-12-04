@@ -24,7 +24,7 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 详细改动见 [#90 说明](RELEASE-pulse2-r90.md)。
 
-## 架构与独有优化
+## 架构与 6.1 深度适配
 
 <img src="assets/memcomp-async-flow.svg" alt="Pulse memcomp 异步回收流程" width="640">
 
@@ -32,7 +32,7 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 每压完一页就部分收割、提前归还并发布释放。前台 direct reclaim 仍保持同步，
 因此异步只与后台 kswapd 重叠。
 
-相对上游 6.12 实现，本移植重点做了这些工程优化：
+为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
 - 持久批次跨 `shrink_folio_list()` 保留，减少批次空转和重复提交。
 - 提交前提前归还 + 部分收割，缩短 folio 持有时间，避免回收方等整批结束。
