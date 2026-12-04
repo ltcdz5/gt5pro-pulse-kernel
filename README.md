@@ -97,12 +97,14 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 ### 附加模块
 
-启用 NoMount 元模块后刷 `Pulse-Kernel-Addon-v1.6.0.zip`。它合并内存管理屏蔽和主动回收：
+启用元模块后刷 `Pulse-Kernel-Addon-v1.6.0.zip`。它合并内存管理屏蔽和主动回收：
 
 - 覆盖 OSense / Nirvana 两份内存配置，保留厂商交换、相机丢页缓存和后台排名；
 - 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；
 - 单页 WebUI 显示内存、Memcomp、屏蔽状态和回收统计；
 - 安装时停用旧的 `pulse_bg_retention` 和 `pulse_active_reclaim`，保留回退目录。
+
+**元模块兼容性：** 当前仅在 NoMount 下测试通过；其他元模块需要自行验证。
 
 源码与说明见 [`addon-v1.6.0/README.md`](addon-v1.6.0/README.md)，
 验证记录见 [`VERIFY-addon-v1.6.0.md`](VERIFY-addon-v1.6.0.md)。

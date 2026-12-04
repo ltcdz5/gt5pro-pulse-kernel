@@ -19,7 +19,7 @@ KernelSU 模块 ID 为 `pulse_kernel_addon`，整合两部分功能：
 
 ## 安装与回退
 
-在 KernelSU 管理器中安装 ZIP 并按提示重启。安装脚本会停用旧的 `pulse_bg_retention` 与 `pulse_active_reclaim` 模块，保留其目录作为回退副本。新模块卸载后删除自身生成的状态和覆盖文件，不删除旧模块目录。
+在 KernelSU 管理器中安装 ZIP 并按提示重启。当前仅在 NoMount 元模块下测试通过；其他元模块需要自行验证。安装脚本会停用旧的 `pulse_bg_retention` 与 `pulse_active_reclaim` 模块，保留其目录作为回退副本。新模块卸载后删除自身生成的状态和覆盖文件，不删除旧模块目录。
 
 主动回收状态目录为 `/data/adb/pulse-kernel-addon`。旧版 `/data/adb/pulse-active-reclaim/reclaim.conf` 会在首次启动时迁移。
 
