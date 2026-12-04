@@ -5,7 +5,8 @@ KernelSU 模块 ID 为 `pulse_kernel_addon`，整合两部分功能：
 - **内存管理屏蔽**：按当前系统版本生成 OSense/Nirvana 配置覆盖，保留必要的厂商交换、相机丢页缓存和后台排名机制。
 - **主动回收控制器**：通过 cgroup v2 `memory.reclaim` 对冷后台工作集执行小批量、带冷却和预算的回收。默认沿用当前配置，可在主动回收面板中启停。
 
-适用于真我 GT5 Pro（RMX3888）和 Pulse2 #90。模块不修改系统分区、不新增内核线程、不恢复 cMem、dynaZram 或 UFS 换出。
+适用于真我 GT5 Pro（RMX3888）和 Pulse2 #90；仅在 RMX3888 上适配和测试通过，
+其他设备需要自行验证。模块不修改系统分区、不新增内核线程、不恢复 cMem、dynaZram 或 UFS 换出。
 
 ## 构建
 

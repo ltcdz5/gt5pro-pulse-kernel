@@ -12,7 +12,8 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 [完整验证记录](VERIFY-pulse2-r90.md) ·
 [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
-> 测试内核，仅验证 RMX3888 / ColorOS 17 `RMX3888_17.0.0.120(CN01)`。
+> 测试内核，仅在真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17
+> `RMX3888_17.0.0.120(CN01)`）上适配和测试通过。其他设备或系统版本需要自行测试；
 > 刷写前备份 `boot`，风险自行承担。
 
 ## #90 亮点
@@ -65,7 +66,8 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 - **压缩**：LZ4 1.10.0（含 ARM64 ASM 解压）、Zstd 1.6.0。
 - **网络**：BBRv3（默认 `cubic`）、TCP Brutal、BetterNet netfilter。
 - **稳定性**：F2FS / UFS / SSG / alarmtimer / PCIe PME / TCP `kfree_rcu` 等修复。
-- **设备兼容**：内核版本串保持 `6.1.157-android14-11-o-gdb34703cc893`，内嵌两张 OEM 公钥。
+- **设备兼容**：仅适配并测试通过真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17 `.120`）；
+  其他设备或系统版本需要自测。内核版本串保持 `6.1.157-android14-11-o-gdb34703cc893`，内嵌两张 OEM 公钥。
 
 ## 安装
 
