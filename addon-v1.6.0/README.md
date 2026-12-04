@@ -47,4 +47,6 @@ KernelSU 模块 ID 为 `pulse_kernel_addon`，整合两部分功能：
 - [ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest)：Memcomp 监控数据项参考，页面和数据读取为独立实现。
 - [KernelSU](https://kernelsu.org/guide/module.html)：模块安装、WebUI 和 NoMount 元模块挂载机制。
 
-模块源码与发布仓库脚本采用 GPL-2.0。二次分发请保留来源和许可证。
+模块源码与发布仓库脚本采用 GPL-2.0。WebUI 字体 Inter、Source Han Sans SC 和
+Noto Sans SC 使用 SIL OFL-1.1，许可见 `webroot/OFL-*.txt`。二次分发请保留
+来源和许可证。
