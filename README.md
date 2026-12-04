@@ -54,19 +54,20 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 在支持 AnyKernel3 的工具中选择 `Pulse2-AK3-RMX3888-17.0.0.120-90.zip`。
 
-- 仅支持当前 `_a` 槽、OTA 空闲且下次仍从 `_a` 启动；
-- 只写 `boot_a`，写完回读校验；
+- 支持当前 `_a` 或 `_b` 槽；OTA 待切槽、快照合并或目标槽不明确时安装器会退出；
+- 只写目标槽（`boot_a` 或 `boot_b`），写完回读校验；
 - 支持从 #73、#70b、#70、#69 及白名单内历史版本升级；
 - 重复安装 #90 会直接退出。
 
 <details>
-<summary>手动 dd（仅 _a 槽）</summary>
+<summary>手动 dd</summary>
 
 ```sh
-test "$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')" = _a || exit 1
+slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
+test -n "$slot" || exit 1
 adb push boot-pulse2-r90-full.img /data/local/tmp/ || exit 1
-adb shell 'su -c "dd if=/data/local/tmp/boot-pulse2-r90-full.img of=/dev/block/by-name/boot_a bs=4M conv=fsync"' || exit 1
-adb shell 'su -c "sha256sum /dev/block/by-name/boot_a"'
+adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r90-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
+adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 ```
 
 回读 SHA-256 应为
