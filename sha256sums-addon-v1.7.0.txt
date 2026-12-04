@@ -1,0 +1,2 @@
+fbe62a40b4e33a43a5bb9e53cd29d2a71cc8547d2d9e5bce9febeb0ccf154028  Pulse-Kernel-Addon-v1.7.0.zip
+cb82670e9e68fc9ddbed2389dd6a29f0709a68dd03030780f8a2f02aa8a5b807  Pulse-Kernel-Addon-v1.7.0-source.tar.gz

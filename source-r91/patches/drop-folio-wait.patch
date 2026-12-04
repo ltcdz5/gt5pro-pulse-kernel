@@ -1,0 +1,71 @@
+--- a/mm/memcomp/resident.h
++++ b/mm/memcomp/resident.h
+@@ -6,10 +6,27 @@
+ static inline vm_fault_t
+ mc16_resident_lock_or_retry(struct folio *folio, struct vm_fault *vmf)
+ {
++	vm_fault_t ret;
++
+ #ifdef CONFIG_MEMCOMP_KUNIT_TEST
+ 	KUNIT_STATIC_STUB_REDIRECT(mc16_resident_lock_or_retry, folio, vmf);
+ #endif
+-	return folio_lock_or_retry(folio, vmf);
++	might_sleep();
++	if (folio_trylock(folio))
++		return 0;
++	if (fault_flag_allow_retry_first(vmf->flags) &&
++	    !(vmf->flags & FAULT_FLAG_RETRY_NOWAIT)) {
++		int state = vmf->flags & FAULT_FLAG_KILLABLE ?
++			    TASK_KILLABLE : TASK_UNINTERRUPTIBLE;
++
++		release_fault_lock(vmf);
++		folio_put_wait_locked(folio, state);
++		return VM_FAULT_RETRY;
++	}
++	ret = __folio_lock_or_retry(folio, vmf);
++	if (ret)
++		folio_put(folio);
++	return ret;
+ }
+ 
+ /*
+@@ -24,8 +41,8 @@
+  *
+  * Success transfers this folio_get to the PTE. The producer's OWNER, resident
+  * hold and record anon_vma hold remain its responsibility. In particular this
+- * fault does not detach the head or put the producer's anon_vma. Retry inherits
+- * folio_lock_or_retry's fault-lock contract, including RETRY_NOWAIT retaining it.
++ * fault does not detach the head or put the producer's anon_vma. Retry consumes
++ * the folio reference and preserves folio_lock_or_retry's fault-lock contract.
+  */
+ static inline vm_fault_t
+ mc16_load_resident(struct vm_fault *vmf, struct memcomp_ref *ref, bool *handled)
+@@ -58,7 +75,6 @@
+ 
+ 	ret = mc16_resident_lock_or_retry(folio, vmf);
+ 	if (ret) {
+-		folio_put(folio);
+ 		mc16_ref_put(ref);
+ 		return ret;
+ 	}
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -230,6 +230,7 @@
+  */
+ int isolate_lru_page(struct page *page);
+ int folio_isolate_lru(struct folio *folio);
++int folio_put_wait_locked(struct folio *folio, int state);
+ void putback_lru_page(struct page *page);
+ void folio_putback_lru(struct folio *folio);
+ extern void reclaim_throttle(pg_data_t *pgdat, enum vmscan_throttle_state reason);
+--- a/mm/filemap.c
++++ b/mm/filemap.c
+@@ -1590,7 +1590,7 @@
+  *
+  * Return: 0 if the folio was unlocked or -EINTR if interrupted by a signal.
+  */
+-static int folio_put_wait_locked(struct folio *folio, int state)
++int folio_put_wait_locked(struct folio *folio, int state)
+ {
+ 	return folio_wait_bit_common(folio, PG_locked, state, DROP);
+ }

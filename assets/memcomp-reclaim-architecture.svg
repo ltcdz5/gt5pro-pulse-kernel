@@ -1,0 +1,49 @@
+<svg font-family="-apple-system, BlinkMacSystemFont, &quot;Segoe UI&quot;, sans-serif" font-weight="430" data-d-component="svg" fill="currentColor" style="color:rgb(26, 28, 31)" viewBox="0 0 340 306" width="100%" role="img" aria-labelledby="title desc" xmlns="http://www.w3.org/2000/svg">
+  <title id="title">Pulse Kernel Memcomp 回收执行架构</title>
+  <desc id="desc">Addon 用户态策略通过 kswapd、memory.reclaim 和 direct reclaim 进入 Memcomp 的共享执行路径。</desc>
+
+  <rect x="7" y="7" width="326" height="35" rx="6" fill="#64748b" fill-opacity=".09" stroke="#94a3b8"/>
+  <text x="170" y="22" font-size="11" font-weight="600" text-anchor="middle">Pulse Kernel Addon v1.7.0</text>
+  <text x="170" y="34" font-size="9" text-anchor="middle">用户态策略、预算与前台保护</text>
+
+  <path d="M170 42 V62" stroke="#168b78" stroke-width="1.5"/>
+
+  <rect x="7" y="62" width="104" height="45" rx="5" fill="#64748b" fill-opacity=".09" stroke="#94a3b8"/>
+  <text x="59" y="80" text-anchor="middle" font-size="11">后台回收</text>
+  <text x="59" y="96" text-anchor="middle" font-size="9">kswapd</text>
+
+  <rect x="118" y="62" width="104" height="45" rx="5" fill="#64748b" fill-opacity=".09" stroke="#94a3b8"/>
+  <text x="170" y="80" text-anchor="middle" font-size="11">主动回收</text>
+  <text x="170" y="96" text-anchor="middle" font-size="9">memory.reclaim</text>
+
+  <rect x="229" y="62" width="104" height="45" rx="5" fill="#64748b" fill-opacity=".09" stroke="#94a3b8"/>
+  <text x="281" y="80" text-anchor="middle" font-size="11">直接回收</text>
+  <text x="281" y="96" text-anchor="middle" font-size="9">direct reclaim</text>
+
+  <path d="M59 107 V121 H114 V135 M170 107 V121 H114 V135" stroke="#168b78" fill="none" stroke-width="1.5"/>
+  <path d="M281 107 V135" stroke="#94a3b8" fill="none"/>
+
+  <rect x="7" y="135" width="215" height="77" rx="6" fill="#168b78" fill-opacity=".10" stroke="#168b78"/>
+  <text x="114" y="154" text-anchor="middle" font-size="12" font-weight="600">共享混合异步执行</text>
+  <rect x="17" y="164" width="90" height="22" rx="4" fill="#168b78" fill-opacity=".17"/>
+  <rect x="122" y="164" width="90" height="22" rx="4" fill="#168b78" fill-opacity=".17"/>
+  <text x="62" y="179" text-anchor="middle" font-size="10">Fill · 扫描</text>
+  <text x="167" y="179" text-anchor="middle" font-size="10">Busy · 压缩</text>
+  <path d="M109 171 H120 M116 168 L120 171 L116 174 M120 180 H109 M113 177 L109 180 L113 183" stroke="#168b78" fill="none"/>
+  <text x="114" y="201" text-anchor="middle" font-size="10">持久批次 · 目标收割 · 异步回退</text>
+
+  <rect x="229" y="135" width="104" height="77" rx="6" fill="#d97706" fill-opacity=".07" stroke="#d97706"/>
+  <text x="281" y="168" text-anchor="middle" font-size="11">同步执行</text>
+  <text x="281" y="185" text-anchor="middle" font-size="10">直接回收保障</text>
+  <text x="281" y="199" text-anchor="middle" font-size="9">池耗尽时回退</text>
+
+  <path d="M114 212 V225 H281 V212 M170 225 V238" fill="none" stroke="currentColor" stroke-opacity=".5"/>
+
+  <rect x="47" y="238" width="246" height="27" rx="5" fill="#648bc2" fill-opacity=".12" stroke="#648bc2"/>
+  <text x="170" y="255" text-anchor="middle" font-size="11">Memcomp 压缩与发布</text>
+
+  <path d="M170 265 V275" stroke="currentColor" stroke-opacity=".5"/>
+
+  <rect x="47" y="275" width="246" height="26" rx="5" fill="#64748b" fill-opacity=".08" stroke="#94a3b8"/>
+  <text x="170" y="292" text-anchor="middle" font-size="11">zsmalloc 压缩池 · 物理内存释放</text>
+</svg>

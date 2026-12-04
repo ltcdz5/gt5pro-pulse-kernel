@@ -1,38 +1,40 @@
-# Pulse 内核 · 真我 GT5 Pro
+# Pulse Kernel · 真我 GT5 Pro
 
 真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17）的测试内核与配套模块，核心是
 **memcomp 内存压缩的 Linux 6.1.157 移植**。
 
 English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 #90**，配套 **Pulse 内核附加模块 v1.6.0**。
-[下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r90) ·
-[源码与补丁](source-r90/README.md) ·
+当前发布 **Pulse2 #91**，配套 **Pulse Kernel Addon v1.7.0**。
+[下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r91) ·
+[源码与补丁](source-r91/README.md) ·
 [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp) ·
-[完整验证记录](VERIFY-pulse2-r90.md) ·
+[完整验证记录](VERIFY-pulse2-r91.md) ·
 [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
 > 测试内核，仅在真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17
 > `RMX3888_17.0.0.120(CN01)`）上适配和测试通过。其他设备或系统版本需要自行测试；
 > 刷写前备份 `boot`，风险自行承担。
 
-## #90 亮点
+## #91 亮点
 
-- **Zstd 混合异步**：`kswapd` 走软件异步，direct reclaim 和 `MADV_PAGEOUT` 保持同步。
-- **回收链路**：持久批次、提交前提前归还、部分收割、紧急 kswapd 异步。
-- **缺页修复**：等待 folio 锁时不再多持引用，回收方可正常完成。
-- **真机验证**：`compressor=zstd`、`async_enabled=1`；128 MiB 压出和稀疏回读通过；Wi‑Fi、蓝牙、移动数据正常。
-- **兼容性**：`.config` 与 `vmlinux.symvers` 和 #73 一致，无新增导出符号；厂商模块 CRC 闸门通过。
+- **主动回收复用异步执行**：cgroup v2 `memory.reclaim` 可在 `async_proactive=1` 时进入 Memcomp fill/busy 双缓冲，与扫描、压缩流水线重叠。
+- **目标收割与预算控制**：完成回收量加排队页达到 `nr_to_reclaim` 后立即 finish，避免把 32 MiB 请求放大到约 75 MiB。
+- **运行时开关**：`/sys/kernel/mm/memcomp/async_proactive` 可读写；Addon 启停主动回收时自动开关，停用立即回到同步路径。
+- **Addon 联动**：Pulse Kernel Addon v1.7.0 保留原有主动回收策略，`memory.reclaim` 自动受益；卸载时清理内核开关。
+- **离线实测**：单 memcg 回收延迟约 `1.183 s → 0.939 s`（-20.6%），全系统忙碌 CPU 约 `1.17 s → 0.95 s`（-18.8%）；双 memcg 并发延迟约 -21%、请求 CPU 约 -27%。QEMU TCG 小样本，仅供日用选择参考。
+- **兼容性**：#91 生产 `.config` 与 `vmlinux.symvers` 和 #90 逐字节一致；厂商模块 CRC 失配 0（490 / 439 / 60），既有缺失 28 / 28 / 0 无新增；两张 OEM 公钥在 `Image` 内。
 
-详细改动见 [#90 说明](RELEASE-pulse2-r90.md)。
+详细改动见 [#91 说明](RELEASE-pulse2-r91.md)。
 
 ## 架构与 6.1 深度适配
 
-<img src="assets/memcomp-async-flow.svg" alt="Pulse memcomp 异步回收流程" width="640">
+<img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
-这张图概括 Pulse #90 的后台回收路径：扫描进入持久批次，后台 Zstd worker 压缩；
-每压完一页就部分收割、提前归还并发布释放。前台 direct reclaim 仍保持同步，
-因此异步只与后台 kswapd 重叠。
+这张图以 #91 源码为准：kswapd 与 `memory.reclaim` 在允许时进入共享的 fill/busy
+持久批次和 Zstd worker；direct reclaim 保持同步，异步池耗尽或失败时回退同步存储。
+目标收割点、`memory.reclaim` 完成语义和预算约束也在图中标出。Addon 只负责用户态策略、
+cgroup 选择、冷却和前台保护，内核负责实际扫描、压缩、发布和释放。
 
 为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
@@ -52,17 +54,17 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 |---|---|---|
 | 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8635 Nord 5 基线） |
 | 异步后端 | `crypto_acomp` | `acomp`，无 Zstd acomp 时回退到 workqueue 软件池 |
-| 异步来源 | 不区分回收来源 | 仅 kswapd 可异步；direct reclaim / `MADV_PAGEOUT` 同步 |
+| 异步来源 | 不区分回收来源 | kswapd 与 `memory.reclaim`（`async_proactive=1`）可异步；direct reclaim / `MADV_PAGEOUT` 同步 |
 | 尾批 | 统一提交 | 无重叠机会的尾批直接同步存储 |
 | worker | 无软件 worker | 绑定发起压缩的 CPU |
 | kABI | `swap_info_struct` 新字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
 | Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
 
-完整差异和补丁见 [`source-r90/README.md`](source-r90/README.md)。
+完整差异和补丁见 [`source-r91/README.md`](source-r91/README.md)。
 
 ## 功能概览
 
-- **内存**：memcomp 默认 Zstd 混合异步；MGLRU 开启；zram / zswap 关闭。
+- **内存**：memcomp 默认 Zstd 混合异步；MGLRU 开启；zram / zswap 关闭；主动回收异步由 Addon 控制。
 - **压缩**：LZ4 1.10.0（含 ARM64 ASM 解压）、Zstd 1.6.0。
 - **网络**：BBRv3（默认 `cubic`）、TCP Brutal、BetterNet netfilter。
 - **稳定性**：F2FS / UFS / SSG / alarmtimer / PCIe PME / TCP `kfree_rcu` 等修复。
@@ -73,12 +75,12 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的工具中选择 `Pulse2-AK3-RMX3888-17.0.0.120-90.zip`。
+在支持 AnyKernel3 的工具中选择 `Pulse2-AK3-RMX3888-17.0.0.120-91.zip`。
 
 - 支持当前 `_a` 或 `_b` 槽；OTA 待切槽、快照合并或目标槽不明确时安装器会退出；
 - 只写目标槽（`boot_a` 或 `boot_b`），写完回读校验；
-- 支持从 #73、#70b、#70、#69 及白名单内历史版本升级；
-- 重复安装 #90 会直接退出。
+- 支持从 #90、#73、#70b、#70、#69 及白名单内历史版本升级；
+- 重复安装 #91 会直接退出。
 
 <details>
 <summary>手动 dd</summary>
@@ -86,31 +88,31 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
 test -n "$slot" || exit 1
-adb push boot-pulse2-r90-full.img /data/local/tmp/ || exit 1
-adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r90-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
+adb push boot-pulse2-r91-full.img /data/local/tmp/ || exit 1
+adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r91-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
 adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 ```
 
 回读 SHA-256 应为
-`22d25086efa4c3af838066ae14282092118ffe61ed877c2cf1f434d7e1ee4908`。
+`2d55e7b0a33fa671ee8519378cf7645055fa4498f0201bc0983b288268efdc88`。
 手动写入前先备份当前 boot。本机 bootloader 拒绝 `fastboot flash boot_*`。
 
 </details>
 
 ### 附加模块
 
-启用元模块后刷 `Pulse-Kernel-Addon-v1.6.0.zip`。它合并内存管理屏蔽和主动回收：
+启用元模块后刷 `Pulse-Kernel-Addon-v1.7.0.zip`。它合并内存管理屏蔽和主动回收：
 
 - 覆盖 OSense / Nirvana 两份内存配置，保留厂商交换、相机丢页缓存和后台排名；
-- 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；
+- 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；内核支持时自动复用 Memcomp 异步批次，停用或旧内核自动回到同步；
 - 单页 WebUI 显示内存、Memcomp、屏蔽状态和回收统计；
 - 安装时停用旧的 `pulse_bg_retention` 和 `pulse_active_reclaim`，保留回退目录。
 
 **元模块兼容性：** 当前仅在 NoMount 下测试通过；其他元模块需要自行验证。
 
-源码与说明见 [`addon-v1.6.0/README.md`](addon-v1.6.0/README.md)，
-验证记录见 [`VERIFY-addon-v1.6.0.md`](VERIFY-addon-v1.6.0.md)。
-模块 ZIP SHA-256：`153581846d45b732f8ed55fffa63a95af41a2232c6d0dfbd52b2576262ac9b6f`。
+源码与说明见 [`addon-v1.7.0/README.md`](addon-v1.7.0/README.md)，
+验证记录见 [`VERIFY-addon-v1.7.0.md`](VERIFY-addon-v1.7.0.md)。
+模块 ZIP SHA-256：`fbe62a40b4e33a43a5bb9e53cd29d2a71cc8547d2d9e5bce9febeb0ccf154028`。
 
 主动回收是实验功能，尚未完成长期稳定性、保活、功耗和帧时间专项。
 
@@ -122,11 +124,14 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 - 三个 OPPO 私有模块因公开源码缺少导出无法加载：
   `oplus_bsp_sched_ext`、`oplus_bsp_game_opt`、`oplus_bsp_mm_ermreclaimd`。
 - 软件异步与同步压缩的 CPU 预算独立，极端负载下可能叠加。
+- `memory.reclaim` 异步批次共享全局异步池；并发很高时可能出现 `pool_empty`，此时自动回退同步，不保证所有请求都走异步。
+- `async_proactive` 是运行时状态，重启后由 Addon 根据主动回收配置恢复，不能替代 Addon 的持久化配置。
 
 ## 版本历史
 
 | 版本 | 关键变化 |
 |---|---|
+| `#91` | `memory.reclaim` 复用 Memcomp 异步执行；持久双缓冲、目标收割；Addon v1.7.0 联动 |
 | `#90` | 持久批次、提前归还、部分收割、紧急异步、缺页引用修复 |
 | `#70b` / `#70` | codec 持久化 boot cmdline；Zstd 工作区约 −54% |
 | `#69` | 紧急 kswapd 改同步；高压回读 P99 降低 12–30% |
@@ -145,4 +150,4 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
 内核补丁保留所修改文件的原始许可证；字体 Inter、Source Han Sans SC、Noto Sans SC 使用
-**SIL OFL-1.1**，见 `addon-v1.6.0/webroot/OFL-*.txt`。
+**SIL OFL-1.1**，见 `addon-v1.7.0/webroot/OFL-*.txt`。
