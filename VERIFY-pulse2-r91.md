@@ -21,7 +21,7 @@
 | `Image.r91` | 37,440,000 | `1457a9af974e7241dacf6a957a2ce77f9b277f009d954782689a70467339e336` |
 | `boot-pulse2-r91-full.img` | 201,326,592 | `2d55e7b0a33fa671ee8519378cf7645055fa4498f0201bc0983b288268efdc88` |
 | `boot-pulse2-r91-small.img` | 37,707,776 | `2aae315ff4bc70d4fa0b2efbcd37e874b7bf380baacb286ed06cd15b7507ccd5` |
-| `Pulse2-AK3-RMX3888-17.0.0.120-91.zip` | 15,932,965 | `77d7f31e33bc67ed9d541d6df261e674329eed335d8df92662af5f727e0fd8ba` |
+| `Pulse2-AK3-RMX3888-17.0.0.120-91.zip` | 15,932,347 | `df7db2c9d9eb5111937a28e1495d0e6559a397ffd88b7707098653afb94d7e30` |
 
 boot 头 cmdline 保持 #90 的生产配置：
 
@@ -37,6 +37,16 @@ memcomp.partial_harvest=1 memcomp.async_urgent=1
 - 厂商模块 CRC：vendor_boot 490、vendor_dlkm 439、system_dlkm 60；CRC 失配 0，既有缺失 28 / 28 / 0 无新增。
 - `mc_accept.sh` 相对更早 6.1.157 基线仍报 10 个继承的 `zstd_*` CRC 差异，来自 #52 的 Zstd 1.6.0 升级，与 #90 相同，不是本版引入。
 - 双 OEM 公钥证书闸门通过，两张 1357 字节公钥在证书列表与 `Image` 内。
+
+## AK3 放宽校验（2026-12-05 同版本替换）
+
+- 旧问题：精确机型、完整 boot SHA 白名单和分区大小限制过严，部分 `.120` 设备或 Recovery 环境误报失败。
+- 新策略：Oplus 厂商属性任一为 `oplus`、Android 17、目标 `boot` 内嵌 Linux 内核版本不低于 `6.1.157`；当前 `boot` SHA-256 仅提示；分区大小仅打印。
+- 强校验仍保留：包内 `pulse2-boot.img` SHA-256 `2d55e7b0a33fa671ee8519378cf7645055fa4498f0201bc0983b288268efdc88`，写入后回读校验。
+- 真机只读值：`ro.product.product.manufacturer=oplus`、Android `17`、`6.1.157-android14-11-o-gdb34703cc893`、`boot_a` `201326592` 字节。
+- 离线验证：`verify_relaxed_ak3.py` 返回 `STATIC_RELAXED_AK3_PASS`。
+- Kernel Flasher：安装脚本在真机正常执行；当前已安装 #91 时会打印已安装并退出。
+- Recovery：仅完成脚本级静态验证，尚未实机刷写。
 
 ## 功能验证
 

@@ -40,6 +40,19 @@
 - Addon `uninstall.sh` 未清理内核开关，已增加写入 `async_proactive=0`。
 - 持久批次预算放大：加入目标收割点后，实际释放量与同步请求基本一致。
 
+## AK3 更新（2026-12-05，同版本替换）
+
+`pulse2-r91` 的 AK3 安装包已替换，内核版本号和 Release 版本号保持不变。旧安装器对精确设备型号、完整 boot SHA 白名单和分区大小限制过严，部分 `.120` 设备或 Recovery 环境会误报失败。新安装器改为：
+
+- 只要求 Oplus 平台：任一厂商属性为 `oplus` 即通过；
+- 要求 Android 17；
+- 要求目标 `boot` 内嵌 Linux 内核版本不低于 `6.1.157`；
+- 当前 `boot` 的 SHA-256 只打印提示，不再阻止刷入；包内 `pulse2-boot.img` 的 SHA-256 仍强校验；
+- 分区大小只打印，不作为拒绝条件；OTA 和槽位判定保持不变；
+- 支持 Kernel Flasher 与 Recovery（Recovery 仅完成脚本级静态验证，尚未实机刷写）。
+
+新 AK3 SHA-256：`df7db2c9d9eb5111937a28e1495d0e6559a397ffd88b7707098653afb94d7e30`，大小 `15,932,347` 字节。原 `77d7f31e…` 包已下架，请重新下载。
+
 ## 产物与校验
 
 | 文件 | SHA-256 |
@@ -47,7 +60,7 @@
 | `Image.r91` | `1457a9af974e7241dacf6a957a2ce77f9b277f009d954782689a70467339e336` |
 | `boot-pulse2-r91-full.img` | `2d55e7b0a33fa671ee8519378cf7645055fa4498f0201bc0983b288268efdc88` |
 | `boot-pulse2-r91-small.img` | `2aae315ff4bc70d4fa0b2efbcd37e874b7bf380baacb286ed06cd15b7507ccd5` |
-| `Pulse2-AK3-RMX3888-17.0.0.120-91.zip` | `77d7f31e33bc67ed9d541d6df261e674329eed335d8df92662af5f727e0fd8ba` |
+| `Pulse2-AK3-RMX3888-17.0.0.120-91.zip` | `df7db2c9d9eb5111937a28e1495d0e6559a397ffd88b7707098653afb94d7e30` |
 | `Pulse-Kernel-Addon-v1.7.0.zip` | `fbe62a40b4e33a43a5bb9e53cd29d2a71cc8547d2d9e5bce9febeb0ccf154028` |
 | `Pulse-Kernel-Addon-v1.7.0-source.tar.gz` | `cb82670e9e68fc9ddbed2389dd6a29f0709a68dd03030780f8a2f02aa8a5b807` |
 | `pulse2-r91-source.tar.gz` | `08790aeb5c25a4867ff5bd3d05643dac54881f2a8220998f5b73ab56243b1762` |
@@ -68,7 +81,7 @@
 
 ## 下载与回退
 
-- `Pulse2-AK3-RMX3888-17.0.0.120-91.zip`：AK3 安装包，不自动备份。
+- `Pulse2-AK3-RMX3888-17.0.0.120-91.zip`：AK3 安装包（2026-12-05 放宽校验版），不自动备份。
 - `boot-pulse2-r91-full.img`：完整 boot；`boot-pulse2-r91-small.img`：仅用于临时引导。完整 boot 沿用底包 AVB 元数据，不代表通过原厂签名验证。
 - `pulse2-r91-source.tar.gz`：对应内核源码、构建脚本、配置、累计补丁及 Addon v1.7.0 源码。
 - `Pulse-Kernel-Addon-v1.7.0.zip`：配套 KernelSU 模块。
