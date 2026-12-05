@@ -15,6 +15,7 @@
 | Image SHA-256 | `be4fa10132c3d283c28513f1eb88be7bc3e137c237783aa11c483590a49993d8` |
 | 完整 boot SHA-256 | `8c236ec440b9fd6ef6860ce0fdf4ad56079d4a142187154802dbad25f74120b2` |
 | 临时 boot SHA-256 | `b6742295ecc2a0f916d28638b1b59555304fcb1b59e3aaebd3dbcd0e45b5e7d1` |
+| AK3 SHA-256 | `4e2a267d301be0db2981e91086a379afcd9d9f823e6ba0922b4f9a7bb459a875` |
 
 ## 配置差异
 
@@ -33,6 +34,7 @@
 - 排序后符号名称与 CRC：与 #91 完全一致。
 - 双 OEM 公钥：证书闸门通过。
 - 完整 boot：内核载荷 MD5 与 `Image.r91-thinlto` 一致。
+- AK3：`pulse2-boot.img` 的 SHA-256 与 ThinLTO 完整 boot 一致，安装脚本 `sh -n` 通过。
 
 ## 运行验证
 
@@ -57,6 +59,6 @@
 
 - 正式三轮性能对照。
 - 长期稳定性、功耗、保活、深睡、相机和游戏场景。
-- AK3/Recovery 安装路径。
+- AK3 在真机 Kernel Flasher/Recovery 的实刷路径。
 
 **该版本仅作为实验测试版，不建议刷入。**

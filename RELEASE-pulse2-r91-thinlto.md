@@ -11,7 +11,7 @@
 - 构建标识：`#91-thinlto-test`。
 - `uname -r` 保持 `6.1.157-android14-11-o-gdb34703cc893`。
 - 未修改 Memcomp、MGLRU、Zstd、混合异步、主动回收、CFI/KCFI、模块签名、OEM 公钥或内核版本名称。
-- 不提供 AK3 安装包。只提供完整 boot、临时 boot 和 Image，避免把实验构建包装成可直接日用安装的版本。
+- 只提供 AK3 安装包，不提供独立 boot 或 Image。避免把实验构建包装成可直接手工刷写的版本。
 
 ## 已验证内容
 
@@ -20,7 +20,7 @@
 - 导出符号共 15,610 条；排序后与 #91 完全一致，名称和 CRC 没有新增或删除。`vmlinux.symvers` 文件 SHA 不同仅因行序变化。
 - 双 OEM 公钥证书闸门通过。
 - Image 大小：38,554,112 字节；#91 为 37,440,000 字节，约增加 3.0%。
-- 完整 boot 的内核载荷 MD5 与 `Image.r91-thinlto` 一致。
+- AK3 内 `pulse2-boot.img` 的 SHA-256 与 ThinLTO 完整 boot 一致；安装器只写当前槽 `boot`，并在写入后回读校验。
 - ARM64 QEMU 冒烟：W1 数据校验、W2 工作集切换、W3 回读校验通过；未发现 panic、OOM 或数据校验失败。
 - 个人设备启动冒烟：`#91-thinlto-test` 能启动，628 个厂商模块加载，Wi‑Fi 正常，Memcomp 为 `zstd / async=1 / proactive=1`，128 MiB 压缩回读 `PASS` 和 `SPARSE-PASS`，未发现 panic 或 CFI failure。
 
@@ -29,14 +29,13 @@
 - 正式三轮 W1/W2/W3 性能对照没有完成，不能据此宣称 ThinLTO 带来性能收益。
 - 没有长期稳定性、功耗、保活、深睡、相机和游戏场景验证。
 - ThinLTO 可能影响厂商模块、CFI、内联和边界场景；当前只有冒烟证据。
-- boot 沿用底包 AVB 元数据，不代表通过原厂签名验证。
+- AK3 内的 boot 沿用底包 AVB 元数据，不代表通过原厂签名验证。
 - 不建议作为日用版本，也不建议没有回退镜像的用户刷入。
+- 不提供独立 boot 镜像；如果 AK3 安装失败，必须用你自己的原有 boot 备份回退。
 
 ## 附件
 
-- `Image.r91-thinlto`
-- `boot-pulse2-r91-thinlto-full.img`
-- `boot-pulse2-r91-thinlto-small.img`
+- `Pulse2-AK3-RMX3888-17.0.0.120-91-thinlto.zip`（SHA-256 `4e2a267d301be0db2981e91086a379afcd9d9f823e6ba0922b4f9a7bb459a875`）
 - `config.pulse2-r91-thinlto`
 - `config.diff`
 - `vmlinux.symvers-r91-thinlto`
