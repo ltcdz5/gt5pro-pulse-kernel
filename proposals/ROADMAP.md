@@ -8,7 +8,7 @@
 | 优先级 | 候选 | 状态 | 来源 | 下一步 |
 |---|---|---|---|---|
 | P0 | zsmalloc 跨页对象直接写入 | 提案 PR #1 已合入，等待真机/KUnit 验证 | 2025-02-27 v9 14/19 | 补跨页边界 KUnit；真机 A/B |
-| P1 | MGLRU 并发回收时推进 memcg generation | 候选，需要 6.1 适配 | 2026-11-19 RFC | 先做 kABI 与编译验证 |
+| P1 | MGLRU 并发回收时推进 memcg generation | 候选分析见 PR #5，等待 6.1 适配 | 2026-11-19 RFC | 先做 kABI 与编译验证 |
 | P2 | zsmalloc 读路径映射 API | 候选，依赖 P0 | 同一 v9 系列 | P0 验证后评估 |
 | P3 | zs_store 合并分配与写入 | 观察 | 2026-11-11 v3 10/11，issue #2 | 依赖新 handle API |
 | P4 | memcomp 异步压缩唤醒开销诊断 | 诊断 | 本机 r93 观察 | 先测量再改代码 |
