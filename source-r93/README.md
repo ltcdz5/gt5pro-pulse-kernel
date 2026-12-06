@@ -22,6 +22,9 @@ OpenSSL、libelf、pahole。`OUT_DIR` 与 `JOBS` 可覆盖输出位置和并行�
 - `build.sh` 会检查 `mm/zsmalloc.c` 是否已有 `zs_obj_write()`；没有则应用
   本补丁，已有则跳过。
 - 补丁已通过 `git apply --check`，构建时按上面的存在性检查决定是否应用。
+- `patches/0002-zsmalloc-freelist-kmap.patch`：把 `obj_malloc()` 和
+  `obj_free()` 的单页短生命周期映射迁移到 `kmap_local_page()` /
+  `kunmap_local()`，不改变行为。
 
 ## 说明
 

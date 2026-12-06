@@ -1,0 +1,40 @@
+diff --git a/kernel/common/mm/zsmalloc.c b/kernel/common/mm/zsmalloc.c
+index 966f7d137..9b08cf42e 100644
+--- a/kernel/common/mm/zsmalloc.c
++++ b/kernel/common/mm/zsmalloc.c
+@@ -1365,7 +1365,7 @@ static unsigned long obj_malloc(struct zs_pool *pool,
+ 	for (i = 0; i < nr_page; i++)
+ 		m_page = get_next_page(m_page);
+ 
+-	vaddr = kmap_atomic(m_page);
++	vaddr = kmap_local_page(m_page);
+ 	link = (struct link_free *)vaddr + m_offset / sizeof(*link);
+ 	set_freeobj(zspage, link->next >> OBJ_TAG_BITS);
+ 	if (likely(!ZsHugePage(zspage)))
+@@ -1375,7 +1375,7 @@ static unsigned long obj_malloc(struct zs_pool *pool,
+ 		/* record handle to page->index */
+ 		zspage->first_page->index = handle;
+ 
+-	kunmap_atomic(vaddr);
++	kunmap_local(vaddr);
+ 	mod_zspage_inuse(zspage, 1);
+ 
+ 	obj = location_to_obj(m_page, obj);
+@@ -1466,7 +1466,7 @@ static void obj_free(int class_size, unsigned long obj)
+ 	f_offset = (class_size * f_objidx) & ~PAGE_MASK;
+ 	zspage = get_zspage(f_page);
+ 
+-	vaddr = kmap_atomic(f_page);
++	vaddr = kmap_local_page(f_page);
+ 
+ 	/* Insert this object in containing zspage's freelist */
+ 	link = (struct link_free *)(vaddr + f_offset);
+@@ -1474,7 +1474,7 @@ static void obj_free(int class_size, unsigned long obj)
+ 		link->next = get_freeobj(zspage) << OBJ_TAG_BITS;
+ 	else
+ 		f_page->index = 0;
+-	kunmap_atomic(vaddr);
++	kunmap_local(vaddr);
+ 	set_freeobj(zspage, f_objidx);
+ 	mod_zspage_inuse(zspage, -1);
+ }

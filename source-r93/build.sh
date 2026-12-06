@@ -13,6 +13,10 @@ if ! grep -q "zs_obj_write" "$root/kernel/common/mm/zsmalloc.c"; then
 	patch -p1 -d "$root/kernel/common" < "$root/patches/0001-zsmalloc-direct-write.patch"
 fi
 
+if ! grep -q "kmap_local_page(f_page)" "$root/kernel/common/mm/zsmalloc.c"; then
+	patch -p1 -d "$root/kernel/common" < "$root/patches/0002-zsmalloc-freelist-kmap.patch"
+fi
+
 export PATH="$toolchain:$PATH"
 export ARCH=arm64 LLVM=1
 export CC="$toolchain/clang" LD="$toolchain/ld.lld" AR="$toolchain/llvm-ar"
