@@ -25,6 +25,9 @@ OpenSSL、libelf、pahole。`OUT_DIR` 与 `JOBS` 可覆盖输出位置和并行�
 - `patches/0002-zsmalloc-freelist-kmap.patch`：把 `obj_malloc()` 和
   `obj_free()` 的单页短生命周期映射迁移到 `kmap_local_page()` /
   `kunmap_local()`，不改变行为。
+- `build-pgo-bolt.sh`：可选的 ThinLTO、Clang Sample PGO 和 BOLT 构建入口。
+  需要外部提供 `PGO_PROFILE` 或 `BOLT_FDATA`，不会改变普通 `build.sh` 的
+  默认配置。
 
 ## 说明
 
