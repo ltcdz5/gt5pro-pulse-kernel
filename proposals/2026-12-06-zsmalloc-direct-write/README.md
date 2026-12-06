@@ -6,6 +6,14 @@
 - 补丁：[0001-mm-zsmalloc-add-zs_obj_write.patch](./0001-mm-zsmalloc-add-zs_obj_write.patch)
 - 上游来源：Sergey Senozhatsky，`[PATCH v9 14/19] zsmalloc: introduce new object mapping API`，2025-02-27，https://lists.openwall.net/linux-kernel/2025/02/27/414
 
+## 应用方式
+
+在 6.1.157 源码树根目录执行：
+
+```sh
+patch -p1 < /path/to/0001-mm-zsmalloc-add-zs_obj_write.patch
+```
+
 ## 结论
 
 memcomp 的压缩结果写入目前全部经过 `zs_map_object(ZS_MM_WO)`。6.1 的
