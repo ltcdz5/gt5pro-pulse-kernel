@@ -1,7 +1,7 @@
-diff --git a/kernel/common/mm/zsmalloc.c b/kernel/common/mm/zsmalloc.c
+diff --git a/mm/zsmalloc.c b/mm/zsmalloc.c
 index 966f7d137..9b08cf42e 100644
---- a/kernel/common/mm/zsmalloc.c
-+++ b/kernel/common/mm/zsmalloc.c
+--- a/mm/zsmalloc.c
++++ b/mm/zsmalloc.c
 @@ -1365,7 +1365,7 @@ static unsigned long obj_malloc(struct zs_pool *pool,
  	for (i = 0; i < nr_page; i++)
  		m_page = get_next_page(m_page);
