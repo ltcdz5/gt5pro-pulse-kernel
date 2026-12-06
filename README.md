@@ -147,6 +147,7 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 - 内核基线：[OnePlusOSS SM8635](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635)（GPL-2.0）
 - memcomp 上游：[nakixii/memcomp](https://github.com/nakixii/memcomp)（GPL-2.0）
 - 补丁参考：[cctv18](https://github.com/cctv18/oppo_oplus_realme_sm8650)、[ferstar](https://github.com/ferstar/kernel_manifest)
+- 6.1.157 适配参考：[RamuSriram](https://github.com/RamuSriram)、[fatalcoder524](https://github.com/fatalcoder524)，感谢其提供的构建适配及 KABI 兼容性修复方案（[cctv18 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)）。
 - AK3 模板：[osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3)
 
 原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
