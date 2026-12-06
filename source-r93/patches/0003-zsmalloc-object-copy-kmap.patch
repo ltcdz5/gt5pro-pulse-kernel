@@ -1,0 +1,61 @@
+diff --git a/mm/zsmalloc.c b/mm/zsmalloc.c
+index 966f7d137..3d56a8345 100644
+--- a/mm/zsmalloc.c
++++ b/mm/zsmalloc.c
+@@ -1537,8 +1537,8 @@ static void zs_object_copy(struct size_class *class, unsigned long dst,
+ 	if (d_off + class->size > PAGE_SIZE)
+ 		d_size = PAGE_SIZE - d_off;
+ 
+-	s_addr = kmap_atomic(s_page);
+-	d_addr = kmap_atomic(d_page);
++	s_addr = kmap_local_page(s_page);
++	d_addr = kmap_local_page(d_page);
+ 
+ 	while (1) {
+ 		size = min(s_size, d_size);
+@@ -1554,33 +1554,33 @@ static void zs_object_copy(struct size_class *class, unsigned long dst,
+ 		d_size -= size;
+ 
+ 		/*
+-		 * Calling kunmap_atomic(d_addr) is necessary. kunmap_atomic()
+-		 * calls must occurs in reverse order of calls to kmap_atomic().
+-		 * So, to call kunmap_atomic(s_addr) we should first call
+-		 * kunmap_atomic(d_addr). For more details see
++		 * Calling kunmap_local(d_addr) is necessary. kunmap_local()
++		 * calls must occur in reverse order of calls to
++		 * kmap_local_page(). So, to call kunmap_local(s_addr) we should
++		 * first call kunmap_local(d_addr). For more details see
+ 		 * Documentation/mm/highmem.rst.
+ 		 */
+ 		if (s_off >= PAGE_SIZE) {
+-			kunmap_atomic(d_addr);
+-			kunmap_atomic(s_addr);
++			kunmap_local(d_addr);
++			kunmap_local(s_addr);
+ 			s_page = get_next_page(s_page);
+-			s_addr = kmap_atomic(s_page);
+-			d_addr = kmap_atomic(d_page);
++			s_addr = kmap_local_page(s_page);
++			d_addr = kmap_local_page(d_page);
+ 			s_size = class->size - written;
+ 			s_off = 0;
+ 		}
+ 
+ 		if (d_off >= PAGE_SIZE) {
+-			kunmap_atomic(d_addr);
++			kunmap_local(d_addr);
+ 			d_page = get_next_page(d_page);
+-			d_addr = kmap_atomic(d_page);
++			d_addr = kmap_local_page(d_page);
+ 			d_size = class->size - written;
+ 			d_off = 0;
+ 		}
+ 	}
+ 
+-	kunmap_atomic(d_addr);
+-	kunmap_atomic(s_addr);
++	kunmap_local(d_addr);
++	kunmap_local(s_addr);
+ }
+ 
+ /*
