@@ -28,6 +28,9 @@ OpenSSL、libelf、pahole。`OUT_DIR` 与 `JOBS` 可覆盖输出位置和并行�
 - `patches/0003-zsmalloc-object-copy-kmap.patch`：把 `zs_object_copy()` 的
   跨页对象复制映射迁移到 `kmap_local_page()` / `kunmap_local()`，保留原有
   的逆序解除映射和页边界处理。
+- `patches/0004-zsmalloc-direct-read-writeback.patch`：增加 `zs_obj_read()`，
+  让 memcomp 的打包写回分支直接从 zsmalloc 对象复制到目标页，避免跨页对象
+  经过 per-CPU 映射缓冲区的额外一次复制。
 - `build-pgo-bolt.sh`：可选的 ThinLTO、Clang Sample PGO 和 BOLT 构建入口。
   需要外部提供 `PGO_PROFILE` 或 `BOLT_FDATA`，不会改变普通 `build.sh` 的
   默认配置。

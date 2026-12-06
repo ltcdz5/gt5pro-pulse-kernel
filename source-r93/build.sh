@@ -21,6 +21,10 @@ if ! grep -q "s_addr = kmap_local_page(s_page)" "$root/kernel/common/mm/zsmalloc
 	patch -p1 -d "$root/kernel/common" < "$root/patches/0003-zsmalloc-object-copy-kmap.patch"
 fi
 
+if ! grep -q "zs_obj_read" "$root/kernel/common/mm/zsmalloc.c"; then
+	patch -p1 -d "$root/kernel/common" < "$root/patches/0004-zsmalloc-direct-read-writeback.patch"
+fi
+
 export PATH="$toolchain:$PATH"
 export ARCH=arm64 LLVM=1
 export CC="$toolchain/clang" LD="$toolchain/ld.lld" AR="$toolchain/llvm-ar"

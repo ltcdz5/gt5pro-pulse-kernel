@@ -1,0 +1,122 @@
+diff --git a/include/linux/zsmalloc.h b/include/linux/zsmalloc.h
+index 611d3fee2..7a551c1ee 100755
+--- a/include/linux/zsmalloc.h
++++ b/include/linux/zsmalloc.h
+@@ -52,6 +52,9 @@ void *zs_map_object(struct zs_pool *pool, unsigned long handle,
+ 			enum zs_mapmode mm);
+ void zs_unmap_object(struct zs_pool *pool, unsigned long handle);
+ 
++void zs_obj_read(struct zs_pool *pool, unsigned long handle, void *dst,
++		 size_t len);
++
+ unsigned long zs_get_total_pages(struct zs_pool *pool);
+ unsigned long zs_compact(struct zs_pool *pool);
+ 
+diff --git a/mm/memcomp/writeback_batch.h b/mm/memcomp/writeback_batch.h
+index de5f62a6e..0702b8948 100644
+--- a/mm/memcomp/writeback_batch.h
++++ b/mm/memcomp/writeback_batch.h
+@@ -238,21 +238,23 @@ static int mc16_writeback_write_slot(unsigned int first, unsigned int nr)
+ 			ret = -ERANGE;
+ 			break;
+ 		}
+-		src = zs_map_object(memcomp_pools[0], m->snapshot.word, ZS_MM_RO);
+-		if (!src) {
+-			ret = -EIO;
+-			break;
+-		}
+ 		m->offset = packed ? off : 0;
+ 		if (packed) {
+-			memcpy(dst + off, src, m->length);
++			zs_obj_read(memcomp_pools[0], m->snapshot.word,
++				    dst + off, m->length);
+ 			off += m->length;
+ 		} else {
++			src = zs_map_object(memcomp_pools[0],
++					    m->snapshot.word, ZS_MM_RO);
++			if (!src) {
++				ret = -EIO;
++				break;
++			}
+ 			ret = memcomp_decompress_payload(src, m->length, dst);
+ 			if (ret)
+ 				memcomp_debug_inc(&memcomp_writeback_decompress_error);
++			zs_unmap_object(memcomp_pools[0], m->snapshot.word);
+ 		}
+-		zs_unmap_object(memcomp_pools[0], m->snapshot.word);
+ 		if (ret)
+ 			break;
+ 	}
+diff --git a/mm/zsmalloc.c b/mm/zsmalloc.c
+index 966f7d137..f8f0936d5 100644
+--- a/mm/zsmalloc.c
++++ b/mm/zsmalloc.c
+@@ -1341,6 +1341,68 @@ size_t zs_huge_class_size(struct zs_pool *pool)
+ }
+ EXPORT_SYMBOL_GPL(zs_huge_class_size);
+ 
++/**
++ * zs_obj_read - copy data from an allocated object
++ * @pool: pool the object belongs to
++ * @handle: handle returned by zs_malloc()
++ * @dst: destination buffer
++ * @len: number of bytes to copy
++ *
++ * This avoids the per-CPU mapping buffer used by zs_map_object() for
++ * objects that span two pages. The caller must have exclusive access
++ * to the object for the duration of the call.
++ */
++void zs_obj_read(struct zs_pool *pool, unsigned long handle, void *dst,
++		 size_t len)
++{
++	struct zspage *zspage;
++	struct page *page;
++	unsigned long obj, off;
++	unsigned int obj_idx;
++	struct size_class *class;
++	void *src;
++	size_t first;
++
++	spin_lock(&pool->lock);
++	obj = handle_to_obj(handle);
++	obj_to_location(obj, &page, &obj_idx);
++	zspage = get_zspage(page);
++
++	migrate_read_lock(zspage);
++	spin_unlock(&pool->lock);
++
++	class = zspage_class(pool, zspage);
++	off = (class->size * obj_idx) & ~PAGE_MASK;
++
++	if (ZsHugePage(zspage) || off + class->size <= PAGE_SIZE) {
++		if (!ZsHugePage(zspage))
++			off += ZS_HANDLE_SIZE;
++		src = kmap_local_page(page);
++		memcpy(dst, src + off, len);
++		kunmap_local(src);
++		goto out;
++	}
++
++	off += ZS_HANDLE_SIZE;
++	first = min_t(size_t, len, PAGE_SIZE - off);
++
++	src = kmap_local_page(page);
++	memcpy(dst, src + off, first);
++	kunmap_local(src);
++
++	if (first == len)
++		goto out;
++
++	page = get_next_page(page);
++	BUG_ON(!page);
++	src = kmap_local_page(page);
++	memcpy(dst + first, src, len - first);
++	kunmap_local(src);
++
++out:
++	migrate_read_unlock(zspage);
++}
++
+ static unsigned long obj_malloc(struct zs_pool *pool,
+ 				struct zspage *zspage, unsigned long handle)
+ {
