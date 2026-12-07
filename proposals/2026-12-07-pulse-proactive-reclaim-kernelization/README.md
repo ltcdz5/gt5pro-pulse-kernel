@@ -320,6 +320,17 @@ memcg 页面状态和进程优先级。
 
 最终交付以 Addon 主动回收守护进程退出后，内核仍能安全、独立且更省资源或更快地回收为准。部分内核化只用来验证事件覆盖、回收入口与生命周期；如果应用保护或收益无法达标，就保持原路径，不强行替换。
 
+## 原型落实状态
+
+本提案已附带一个默认关闭的 Phase-2 原型，详见
+[PROTOTYPE-REPORT.md](./PROTOTYPE-REPORT.md) 和
+[0001-mm-memcomp-proactive-controller-prototype.patch](./0001-mm-memcomp-proactive-controller-prototype.patch)。
+
+原型只实现单 memcg 注册、kswapd 唤醒事件、水位检查、预算/冷却/退避和现有主动异步
+回收入口的复用。它没有实现内核侧候选扫描、前台保护、PSI/CPU 闸门或 Addon
+所有权仲裁，因此不能标记为完整替代或生产候选。离线 QEMU 已实际触发一次回收：
+请求 2048 页，回收 296 页，失败 0；详细限制以原型报告为准。
+
 ## 来源
 
 - `ltcdz5/gt5pro-pulse-kernel` 的 `addon-v1.7.0/src/pulse-reclaim.c`

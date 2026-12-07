@@ -1,0 +1,480 @@
+--- a/mm/Kconfig
++++ b/mm/Kconfig
+@@ -215,6 +215,21 @@
+ 	  These counters add hot-path accounting and are intended for
+ 	  diagnosis and tuning.  If unsure, say N.
+ 
++config MEMCOMP_PROACTIVE_CONTROLLER
++	bool "Kernel proactive reclaim controller (experimental)"
++	depends on MEMCOMP && MEMCG
++	default n
++	help
++	  Experimental kernel-side proactive reclaim controller for memcomp.
++	  It reclaims one explicitly registered memcg through the existing
++	  memory.reclaim/memcomp proactive asynchronous path, with bounded
++	  request size, window budget, cooldown and failure backoff.  The
++	  interface is a prototype and is disabled by default.  Do not enable
++	  it in a production build without the A/B validation described in
++	  the proposal.
++
++	  If unsure, say N.
++
+ config MEMCOMP_KUNIT_TEST
+ 	bool "KUnit tests for memcomp" if !KUNIT_ALL_TESTS
+ 	depends on MEMCOMP && KUNIT=y
+--- a/include/linux/memcomp.h
++++ b/include/linux/memcomp.h
+@@ -68,6 +68,15 @@
+ /* Runtime switch: allow memcg proactive reclaim to use async batches. */
+ extern bool memcomp_async_proactive;
+ 
++#ifdef CONFIG_MEMCOMP_PROACTIVE_CONTROLLER
++/* Called from the kswapd wakeup path; safe in atomic context. */
++void memcomp_proactive_notify(void);
++#else
++static inline void memcomp_proactive_notify(void)
++{
++}
++#endif
++
+ bool memcomp_available(void);
+ /* tmpfs/ashmem compression; opt out via memcomp.shmem=0. */
+ bool memcomp_shmem_enabled(void);
+--- a/mm/memcomp.c
++++ b/mm/memcomp.c
+@@ -59,6 +59,9 @@
+ #include <linux/workqueue.h>
+ #include <linux/pagemap.h>
+ #include <linux/pgtable.h>
++#include <linux/pid.h>
++#include <linux/sched.h>
++#include <linux/sched/mm.h>
+ #include <linux/xarray.h>
+ #include <linux/zsmalloc.h>
+ 
+@@ -6141,6 +6144,377 @@
+ 	return count;
+ }
+ 
++#ifdef CONFIG_MEMCOMP_PROACTIVE_CONTROLLER
++/*
++ * Prototype kernel-side proactive reclaim controller.
++ *
++ * This is deliberately a Phase-2 prototype from the proposal: userspace
++ * registers one memcg by PID, while the kernel owns the event wakeup,
++ * watermark checks, request budget, cooldown, backoff and the actual
++ * try_to_free_mem_cgroup_pages() call.  It is not a replacement for the
++ * Addon's candidate scanner yet; it is the smallest vertical slice that
++ * exercises the intended execution path without adding a permanent
++ * kernel thread or an idle timer.
++ */
++
++#define MEMCOMP_PC_LOW_PCT		8
++#define MEMCOMP_PC_HIGH_PCT		12
++#define MEMCOMP_PC_REQUEST_BYTES	(8UL << 20)
++#define MEMCOMP_PC_WINDOW		(60UL * HZ)
++#define MEMCOMP_PC_RETRY_DELAY		HZ
++#define MEMCOMP_PC_BACKOFF_DELAY	(5UL * 60UL * HZ)
++#define MEMCOMP_PC_MAX_ACTIONS		8
++#define MEMCOMP_PC_WINDOW_BYTES		(128UL << 20)
++
++enum memcomp_pc_state {
++	MEMCOMP_PC_DISABLED,
++	MEMCOMP_PC_SLEEPING,
++	MEMCOMP_PC_ARMED,
++	MEMCOMP_PC_RUNNING,
++	MEMCOMP_PC_COOLDOWN,
++	MEMCOMP_PC_BACKOFF,
++};
++
++static const char * const memcomp_pc_state_names[] = {
++	[MEMCOMP_PC_DISABLED] = "disabled",
++	[MEMCOMP_PC_SLEEPING] = "sleeping",
++	[MEMCOMP_PC_ARMED] = "armed",
++	[MEMCOMP_PC_RUNNING] = "running",
++	[MEMCOMP_PC_COOLDOWN] = "cooldown",
++	[MEMCOMP_PC_BACKOFF] = "backoff",
++};
++
++struct memcomp_proactive {
++	bool enabled;
++	bool armed;
++	bool force;
++	enum memcomp_pc_state state;
++	struct mem_cgroup *target;
++	int target_pid;
++	unsigned long window_start;
++	unsigned long next_action;
++	unsigned int window_actions;
++	u64 window_requested_pages;
++	u64 window_reclaimed_pages;
++};
++
++static DEFINE_MUTEX(memcomp_pc_lock);
++static struct memcomp_proactive memcomp_pc = {
++	.state = MEMCOMP_PC_DISABLED,
++};
++static atomic64_t memcomp_pc_requests = ATOMIC64_INIT(0);
++static atomic64_t memcomp_pc_requested_pages = ATOMIC64_INIT(0);
++static atomic64_t memcomp_pc_reclaimed_pages = ATOMIC64_INIT(0);
++static atomic64_t memcomp_pc_failures = ATOMIC64_INIT(0);
++static atomic64_t memcomp_pc_skipped_high = ATOMIC64_INIT(0);
++static atomic64_t memcomp_pc_skipped_budget = ATOMIC64_INIT(0);
++static atomic64_t memcomp_pc_skipped_cooldown = ATOMIC64_INIT(0);
++
++static void memcomp_proactive_work(struct work_struct *work);
++static DECLARE_DELAYED_WORK(memcomp_pc_work, memcomp_proactive_work);
++
++static bool memcomp_pc_above_high(void)
++{
++	long available = si_mem_available();
++	unsigned long total = totalram_pages();
++
++	if (available <= 0 || !total)
++		return false;
++	return (u64)available * 100 >= (u64)total * MEMCOMP_PC_HIGH_PCT;
++}
++
++static bool memcomp_pc_below_low(void)
++{
++	long available = si_mem_available();
++	unsigned long total = totalram_pages();
++
++	if (available <= 0 || !total)
++		return false;
++	return (u64)available * 100 < (u64)total * MEMCOMP_PC_LOW_PCT;
++}
++
++static void memcomp_proactive_work(struct work_struct *work)
++{
++	struct mem_cgroup *memcg = NULL;
++	struct mem_cgroup *drop = NULL;
++	unsigned long nr_pages = MEMCOMP_PC_REQUEST_BYTES >> PAGE_SHIFT;
++	unsigned long reclaimed;
++	unsigned long now;
++	bool reschedule = false;
++
++	mutex_lock(&memcomp_pc_lock);
++	if (!memcomp_pc.enabled || !memcomp_pc.target) {
++		memcomp_pc.state = memcomp_pc.enabled ?
++			MEMCOMP_PC_SLEEPING : MEMCOMP_PC_DISABLED;
++		goto out;
++	}
++	if (!mem_cgroup_online(memcomp_pc.target)) {
++		drop = memcomp_pc.target;
++		memcomp_pc.target = NULL;
++		memcomp_pc.target_pid = 0;
++		memcomp_pc.armed = false;
++		memcomp_pc.state = MEMCOMP_PC_DISABLED;
++		goto out;
++	}
++	if (!memcomp_pc.force) {
++		if (memcomp_pc_above_high()) {
++			atomic64_inc(&memcomp_pc_skipped_high);
++			memcomp_pc.state = MEMCOMP_PC_SLEEPING;
++			goto out;
++		}
++		if (!memcomp_pc_below_low()) {
++			memcomp_pc.state = MEMCOMP_PC_SLEEPING;
++			goto out;
++		}
++	}
++
++	now = jiffies;
++	if (memcomp_pc.next_action &&
++	    time_before(now, memcomp_pc.next_action)) {
++		atomic64_inc(&memcomp_pc_skipped_cooldown);
++		memcomp_pc.state = MEMCOMP_PC_COOLDOWN;
++		goto out;
++	}
++	if (!memcomp_pc.window_start ||
++	    time_after_eq(now, memcomp_pc.window_start + MEMCOMP_PC_WINDOW)) {
++		memcomp_pc.window_start = now;
++		memcomp_pc.window_actions = 0;
++		memcomp_pc.window_requested_pages = 0;
++		memcomp_pc.window_reclaimed_pages = 0;
++	}
++	if (memcomp_pc.window_actions >= MEMCOMP_PC_MAX_ACTIONS ||
++	    memcomp_pc.window_reclaimed_pages >=
++		    (MEMCOMP_PC_WINDOW_BYTES >> PAGE_SHIFT)) {
++		atomic64_inc(&memcomp_pc_skipped_budget);
++		memcomp_pc.next_action = memcomp_pc.window_start +
++			MEMCOMP_PC_WINDOW;
++		memcomp_pc.state = MEMCOMP_PC_COOLDOWN;
++		goto out;
++	}
++
++	memcg = memcomp_pc.target;
++	if (!mem_cgroup_tryget(memcg)) {
++		memcg = NULL;
++		drop = memcomp_pc.target;
++		memcomp_pc.target = NULL;
++		memcomp_pc.target_pid = 0;
++		memcomp_pc.armed = false;
++		memcomp_pc.state = MEMCOMP_PC_DISABLED;
++		goto out;
++	}
++
++	memcomp_pc.force = false;
++	memcomp_pc.state = MEMCOMP_PC_RUNNING;
++	memcomp_pc.window_actions++;
++	memcomp_pc.window_requested_pages += nr_pages;
++	atomic64_inc(&memcomp_pc_requests);
++	atomic64_add(nr_pages, &memcomp_pc_requested_pages);
++	mutex_unlock(&memcomp_pc_lock);
++
++	reclaimed = try_to_free_mem_cgroup_pages(memcg, nr_pages, GFP_KERNEL,
++			MEMCG_RECLAIM_MAY_SWAP | MEMCG_RECLAIM_PROACTIVE);
++	mem_cgroup_put(memcg);
++
++	mutex_lock(&memcomp_pc_lock);
++	memcomp_pc.window_reclaimed_pages += reclaimed;
++	atomic64_add(reclaimed, &memcomp_pc_reclaimed_pages);
++	if (!memcomp_pc.enabled) {
++		memcomp_pc.state = MEMCOMP_PC_DISABLED;
++	} else if (reclaimed) {
++		memcomp_pc.next_action = jiffies + MEMCOMP_PC_RETRY_DELAY;
++		memcomp_pc.state = MEMCOMP_PC_ARMED;
++		reschedule = !memcomp_pc_above_high();
++	} else {
++		atomic64_inc(&memcomp_pc_failures);
++		memcomp_pc.next_action = jiffies + MEMCOMP_PC_BACKOFF_DELAY;
++		memcomp_pc.state = MEMCOMP_PC_BACKOFF;
++	}
++
++out:
++	mutex_unlock(&memcomp_pc_lock);
++	if (drop)
++		mem_cgroup_put(drop);
++	if (reschedule)
++		schedule_delayed_work(&memcomp_pc_work, MEMCOMP_PC_RETRY_DELAY);
++}
++
++void memcomp_proactive_notify(void)
++{
++	if (!READ_ONCE(memcomp_pc.armed) || !memcomp_is_enabled())
++		return;
++	schedule_delayed_work(&memcomp_pc_work, 0);
++}
++
++static ssize_t proactive_enabled_show(struct kobject *kobj,
++				      struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%u\n", READ_ONCE(memcomp_pc.enabled));
++}
++
++static ssize_t proactive_enabled_store(struct kobject *kobj,
++				       struct kobj_attribute *attr,
++				       const char *buf, size_t count)
++{
++	bool enabled;
++
++	if (kstrtobool(buf, &enabled))
++		return -EINVAL;
++
++	mutex_lock(&memcomp_pc_lock);
++	memcomp_pc.enabled = enabled;
++	memcomp_pc.force = false;
++	memcomp_pc.armed = enabled && memcomp_pc.target;
++	memcomp_pc.state = enabled ?
++		(memcomp_pc.target ? MEMCOMP_PC_ARMED : MEMCOMP_PC_SLEEPING) :
++		MEMCOMP_PC_DISABLED;
++	mutex_unlock(&memcomp_pc_lock);
++
++	if (enabled) {
++		if (READ_ONCE(memcomp_pc.armed))
++			schedule_delayed_work(&memcomp_pc_work, 0);
++	} else {
++		cancel_delayed_work_sync(&memcomp_pc_work);
++	}
++	return count;
++}
++
++static ssize_t proactive_owner_show(struct kobject *kobj,
++				    struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf, "%s\n",
++			  READ_ONCE(memcomp_pc.enabled) ? "kernel" : "none");
++}
++
++static ssize_t proactive_state_show(struct kobject *kobj,
++				    struct kobj_attribute *attr, char *buf)
++{
++	enum memcomp_pc_state state;
++
++	mutex_lock(&memcomp_pc_lock);
++	state = memcomp_pc.state;
++	mutex_unlock(&memcomp_pc_lock);
++	if (state >= ARRAY_SIZE(memcomp_pc_state_names))
++		state = MEMCOMP_PC_DISABLED;
++	return sysfs_emit(buf, "%s\n", memcomp_pc_state_names[state]);
++}
++
++static ssize_t proactive_target_pid_show(struct kobject *kobj,
++					 struct kobj_attribute *attr, char *buf)
++{
++	int pid;
++
++	mutex_lock(&memcomp_pc_lock);
++	pid = memcomp_pc.target_pid;
++	mutex_unlock(&memcomp_pc_lock);
++	return sysfs_emit(buf, "%d\n", pid);
++}
++
++static ssize_t proactive_target_pid_store(struct kobject *kobj,
++					  struct kobj_attribute *attr,
++					  const char *buf, size_t count)
++{
++	struct mem_cgroup *memcg = NULL;
++	struct mem_cgroup *old = NULL;
++	struct task_struct *task;
++	struct mm_struct *mm;
++	int pid;
++
++	if (kstrtoint(buf, 0, &pid))
++		return -EINVAL;
++	if (pid) {
++		task = find_get_task_by_vpid(pid);
++		if (!task)
++			return -ESRCH;
++		mm = get_task_mm(task);
++		put_task_struct(task);
++		if (!mm)
++			return -EINVAL;
++		memcg = get_mem_cgroup_from_mm(mm);
++		mmput(mm);
++		if (!memcg)
++			return -ESRCH;
++		if (mem_cgroup_is_root(memcg)) {
++			mem_cgroup_put(memcg);
++			return -EINVAL;
++		}
++	}
++
++	mutex_lock(&memcomp_pc_lock);
++	old = memcomp_pc.target;
++	memcomp_pc.target = memcg;
++	memcomp_pc.target_pid = pid;
++	memcomp_pc.force = false;
++	memcomp_pc.armed = memcomp_pc.enabled && !!memcg;
++	memcomp_pc.state = memcomp_pc.enabled ?
++		(memcg ? MEMCOMP_PC_ARMED : MEMCOMP_PC_SLEEPING) :
++		MEMCOMP_PC_DISABLED;
++	mutex_unlock(&memcomp_pc_lock);
++	if (old)
++		mem_cgroup_put(old);
++	if (READ_ONCE(memcomp_pc.armed))
++		schedule_delayed_work(&memcomp_pc_work, 0);
++	return count;
++}
++
++static ssize_t proactive_kick_store(struct kobject *kobj,
++				    struct kobj_attribute *attr,
++				    const char *buf, size_t count)
++{
++	bool kick;
++
++	if (kstrtobool(buf, &kick))
++		return -EINVAL;
++	if (kick) {
++		mutex_lock(&memcomp_pc_lock);
++		if (!memcomp_pc.enabled || !memcomp_pc.target) {
++			mutex_unlock(&memcomp_pc_lock);
++			return -EINVAL;
++		}
++		memcomp_pc.armed = true;
++		memcomp_pc.force = true;
++		memcomp_pc.state = MEMCOMP_PC_ARMED;
++		mutex_unlock(&memcomp_pc_lock);
++		schedule_delayed_work(&memcomp_pc_work, 0);
++	}
++	return count;
++}
++
++static ssize_t proactive_stats_show(struct kobject *kobj,
++				    struct kobj_attribute *attr, char *buf)
++{
++	unsigned int actions;
++	u64 requested_pages;
++	u64 reclaimed_pages;
++
++	mutex_lock(&memcomp_pc_lock);
++	actions = memcomp_pc.window_actions;
++	requested_pages = memcomp_pc.window_requested_pages;
++	reclaimed_pages = memcomp_pc.window_reclaimed_pages;
++	mutex_unlock(&memcomp_pc_lock);
++
++	return sysfs_emit(buf,
++		"requests %llu\n"
++		"requested_pages %llu\n"
++		"reclaimed_pages %llu\n"
++		"failures %llu\n"
++		"skipped_high %llu\n"
++		"skipped_budget %llu\n"
++		"skipped_cooldown %llu\n"
++		"window_actions %u\n"
++		"window_requested_pages %llu\n"
++		"window_reclaimed_pages %llu\n",
++		(u64)atomic64_read(&memcomp_pc_requests),
++		(u64)atomic64_read(&memcomp_pc_requested_pages),
++		(u64)atomic64_read(&memcomp_pc_reclaimed_pages),
++		(u64)atomic64_read(&memcomp_pc_failures),
++		(u64)atomic64_read(&memcomp_pc_skipped_high),
++		(u64)atomic64_read(&memcomp_pc_skipped_budget),
++		(u64)atomic64_read(&memcomp_pc_skipped_cooldown),
++		actions, requested_pages, reclaimed_pages);
++}
++
++#endif
++
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
+ static DEFINE_PER_CPU(u64, memcomp_early_free_batches);
+ static DEFINE_PER_CPU(u64, memcomp_early_free_sync_pages);
+@@ -6831,6 +7205,20 @@
+ static struct kobj_attribute boot_compressor_attr = __ATTR_RW(boot_compressor);
+ static struct kobj_attribute async_enabled_attr = __ATTR_RW(async_enabled);
+ static struct kobj_attribute async_proactive_attr = __ATTR_RW(async_proactive);
++#ifdef CONFIG_MEMCOMP_PROACTIVE_CONTROLLER
++static struct kobj_attribute proactive_enabled_attr =
++	__ATTR_RW(proactive_enabled);
++static struct kobj_attribute proactive_owner_attr =
++	__ATTR_RO(proactive_owner);
++static struct kobj_attribute proactive_state_attr =
++	__ATTR_RO(proactive_state);
++static struct kobj_attribute proactive_target_pid_attr =
++	__ATTR_RW(proactive_target_pid);
++static struct kobj_attribute proactive_kick_attr =
++	__ATTR(proactive_kick, 0200, NULL, proactive_kick_store);
++static struct kobj_attribute proactive_stats_attr =
++	__ATTR_RO(proactive_stats);
++#endif
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
+ static struct kobj_attribute placement_events_attr =
+ 	__ATTR_RO(placement_events);
+@@ -6851,6 +7239,14 @@
+ 	&boot_compressor_attr.attr,
+ 	&async_enabled_attr.attr,
+ 	&async_proactive_attr.attr,
++#ifdef CONFIG_MEMCOMP_PROACTIVE_CONTROLLER
++	&proactive_enabled_attr.attr,
++	&proactive_owner_attr.attr,
++	&proactive_state_attr.attr,
++	&proactive_target_pid_attr.attr,
++	&proactive_kick_attr.attr,
++	&proactive_stats_attr.attr,
++#endif
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
+ 	&placement_events_attr.attr,
+ 	&packed_swap_events_attr.attr,
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -9584,6 +9584,9 @@
+ 		return;
+ 
+ 	pgdat = zone->zone_pgdat;
++#ifdef CONFIG_MEMCOMP
++	memcomp_proactive_notify();
++#endif
+ 	curr_idx = READ_ONCE(pgdat->kswapd_highest_zoneidx);
+ 
+ 	if (curr_idx == MAX_NR_ZONES || curr_idx < highest_zoneidx)
