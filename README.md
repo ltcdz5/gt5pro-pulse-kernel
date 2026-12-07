@@ -22,6 +22,7 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 - **目标收割与预算控制**：完成回收量加排队页达到 `nr_to_reclaim` 后立即 finish，避免把 32 MiB 请求放大到约 75 MiB。
 - **运行时开关**：`/sys/kernel/mm/memcomp/async_proactive` 可读写；Addon 启停主动回收时自动开关，停用立即回到同步路径。
 - **Addon 联动**：Pulse Kernel Addon v1.7.0 保留原有主动回收策略，`memory.reclaim` 自动受益；卸载时清理内核开关。
+- **Scene 兼容**：Scene 已适配 Memcomp 数据显示；Addon WebUI 另外提供主动回收与屏蔽状态监控。
 - **离线实测**：单 memcg 回收延迟约 `1.183 s → 0.939 s`（-20.6%），全系统忙碌 CPU 约 `1.17 s → 0.95 s`（-18.8%）；双 memcg 并发延迟约 -21%、请求 CPU 约 -27%。QEMU TCG 小样本，仅供日用选择参考。
 - **兼容性**：#91 生产 `.config` 与 `vmlinux.symvers` 和 #90 逐字节一致；厂商模块 CRC 失配 0（490 / 439 / 60），既有缺失 28 / 28 / 0 无新增；两张 OEM 公钥在 `Image` 内。
 
@@ -106,8 +107,11 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 - 覆盖 OSense / Nirvana 两份内存配置，保留厂商交换、相机丢页缓存和后台排名；
 - 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；内核支持时自动复用 Memcomp 异步批次，停用或旧内核自动回到同步；
-- 单页 WebUI 显示内存、Memcomp、屏蔽状态和回收统计；
+- Scene 已适配 Memcomp 数据显示；
+- 单页 WebUI 除内存、Memcomp 和屏蔽状态外，还显示主动回收状态、预算和回收统计；
 - 安装时停用旧的 `pulse_bg_retention` 和 `pulse_active_reclaim`，保留回退目录。
+
+附加模块除数据显示外，还提供主动回收控制，并屏蔽部分 ColorOS 内存管理策略。
 
 **元模块兼容性：** 当前仅在 NoMount 下测试通过；其他元模块需要自行验证。
 
