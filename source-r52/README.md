@@ -25,4 +25,4 @@ bash cert_gate.sh ./out-r52 ./kernel/common
 
 MemGuard v1.4.2 只改写 `sys_memory_nirvana_config.xml` 和 `sys_osense_memory_config.xml`。v1.4.1 额外关掉的厂商交换开关、相机与多窗口丢页缓存、`critical_mem` 紧急压缩已经撤回：这些文件全关后，缺页只剩 memcomp 一条路径，`SwapTotal` 为 0 时会出现明显的应用启动与返回桌面停顿。
 
-内核基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635) 的 `oneplus/sm8635_b_16.0.0_nord_5`，memcomp 原实现来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)。Zstd 1.6.0 的内核侧补丁参考 ferstar 的 [kernel_manifest](https://github.com/ferstar/kernel_manifest/tree/v20261125)，保留原作者署名与许可；其余来源见仓库 README。
+内核基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635) 的 `oneplus/sm8635_b_16.0.0_nord_5`，memcomp 原实现来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)。Zstd 1.6.0 的内核侧补丁参考社区 kernel_manifest 项目，保留原作者署名与许可；其余来源见仓库 README。
