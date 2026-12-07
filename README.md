@@ -5,34 +5,33 @@
 
 English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 #91**，配套 **Pulse Kernel Addon v1.7.0**。
-[下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r91) ·
-[源码与补丁](source-r91/README.md) ·
+当前发布 **Pulse2 #95**，配套 **Pulse Kernel Addon v1.7.0**。
+[下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95) ·
+[源码与补丁](source-r95/README.md) ·
 [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp) ·
-[完整验证记录](VERIFY-pulse2-r91.md) ·
+[完整验证记录](VERIFY-pulse2-r95.md) ·
 [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
 > 测试内核，仅在真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17
 > `RMX3888_17.0.0.120(CN01)`）上适配和测试通过。其他设备或系统版本需要自行测试；
 > 刷写前备份 `boot`，风险自行承担。
 
-## #91 亮点
+## #95 亮点
 
-- **主动回收复用异步执行**：cgroup v2 `memory.reclaim` 可在 `async_proactive=1` 时进入 Memcomp fill/busy 双缓冲，与扫描、压缩流水线重叠。
-- **目标收割与预算控制**：完成回收量加排队页达到 `nr_to_reclaim` 后立即 finish，避免把 32 MiB 请求放大到约 75 MiB。
-- **运行时开关**：`/sys/kernel/mm/memcomp/async_proactive` 可读写；Addon 启停主动回收时自动开关，停用立即回到同步路径。
-- **Addon 联动**：Pulse Kernel Addon v1.7.0 保留原有主动回收策略，`memory.reclaim` 自动受益；卸载时清理内核开关。
-- **Scene 兼容**：Scene 已适配 Memcomp 数据显示；Addon WebUI 另外提供主动回收与屏蔽状态监控。
-- **离线实测**：单 memcg 回收延迟约 `1.183 s → 0.939 s`（-20.6%），全系统忙碌 CPU 约 `1.17 s → 0.95 s`（-18.8%）；双 memcg 并发延迟约 -21%、请求 CPU 约 -27%。QEMU TCG 小样本，仅供日用选择参考。
-- **兼容性**：#91 生产 `.config` 与 `vmlinux.symvers` 和 #90 逐字节一致；厂商模块 CRC 失配 0（490 / 439 / 60），既有缺失 28 / 28 / 0 无新增；两张 OEM 公钥在 `Image` 内。
+- **统一集成**：以 #91 已验证的 Memcomp、异步回收和主动回收为功能基线，保留 #92 的 zsmalloc 直接写入；#93 两项 kmap 迁移经独立验证没有稳定收益，本版不采用。
+- **双构建**：ThinLTO 与 ThinLTO + AutoFDO 使用同一功能源码、配置和运行策略，仅保留编译优化差异；非 LTO 只作内部测试基线。
+- **主动回收复用异步执行**：`memory.reclaim` 可在 `async_proactive=1` 时复用持久 fill/busy 双缓冲；目标收割限制回收预算，停用后立即回到同步路径。
+- **Addon 联动**：Pulse Kernel Addon v1.7.0 保留主动回收策略，`memory.reclaim` 自动受益；Scene 继续显示 Memcomp 数据。
+- **验收**：两版均通过 kABI/厂商 CRC/双 OEM 公钥和离线启动数据校验；AutoFDO 已写入真机 `boot_a` 并启动。详细证据见 [#95 验证](VERIFY-pulse2-r95.md)。
+- **边界**：AutoFDO profile 来自 #93 真机采样，包含已撤回的 kmap，属于近似匹配；本版本不宣称新增真机性能收益。
 
-详细改动见 [#91 说明](RELEASE-pulse2-r91.md)。
+详细改动见 [#95 说明](RELEASE-pulse2-r95.md)。
 
 ## 架构与 6.1 深度适配
 
 <img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
-这张图以 #91 源码为准：kswapd 与 `memory.reclaim` 在允许时进入共享的 fill/busy
+这张图以 #95 源码为准：kswapd 与 `memory.reclaim` 在允许时进入共享的 fill/busy
 持久批次和 Zstd worker；direct reclaim 保持同步，异步池耗尽或失败时回退同步存储。
 目标收割点、`memory.reclaim` 完成语义和预算约束也在图中标出。Addon 只负责用户态策略、
 cgroup 选择、冷却和前台保护，内核负责实际扫描、压缩、发布和释放。
@@ -61,7 +60,7 @@ cgroup 选择、冷却和前台保护，内核负责实际扫描、压缩、发�
 | kABI | `swap_info_struct` 新字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
 | Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
 
-完整差异和补丁见 [`source-r91/README.md`](source-r91/README.md)。
+完整差异和补丁见 [`source-r95/README.md`](source-r95/README.md)。
 
 ## 功能概览
 
@@ -76,13 +75,13 @@ cgroup 选择、冷却和前台保护，内核负责实际扫描、压缩、发�
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的工具中选择 `Pulse2-AK3-RMX3888-17.0.0.120-91.zip`（2026-12-05 放宽校验版）。
+在支持 AnyKernel3 的工具中选择 `Pulse2-AK3-RMX3888-17.0.0.120-95-afdo.zip`（手机优先试用）或 `Pulse2-AK3-RMX3888-17.0.0.120-95-thinlto.zip`（保守 ThinLTO）。两者只差编译优化。
 
 - 支持当前 `_a` 或 `_b` 槽；OTA 待切槽、快照合并或目标槽不明确时安装器会退出；
 - 只写目标槽（`boot_a` 或 `boot_b`），写完回读校验；
 - 要求 Oplus 平台、Android 17，且目标 `boot` 内嵌内核不低于 Linux `6.1.157`；
 - 当前 `boot` 的 SHA-256 只作提示，不再因原厂或历史版本白名单不匹配而拒绝；包内镜像仍做强校验；
-- 支持 Kernel Flasher 和 Recovery（Recovery 仅脚本级验证，尚未实机刷写）；重复安装 #91 会直接退出。
+- 支持 Kernel Flasher 和 Recovery（Recovery 仅脚本级验证，尚未实机刷写）；重复安装 #95 会直接退出。
 
 <details>
 <summary>手动 dd</summary>
@@ -90,13 +89,13 @@ cgroup 选择、冷却和前台保护，内核负责实际扫描、压缩、发�
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
 test -n "$slot" || exit 1
-adb push boot-pulse2-r91-full.img /data/local/tmp/ || exit 1
-adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r91-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
+adb push boot-pulse2-r95-afdo-full.img /data/local/tmp/ || exit 1
+adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r95-afdo-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
 adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 ```
 
 回读 SHA-256 应为
-`2d55e7b0a33fa671ee8519378cf7645055fa4498f0201bc0983b288268efdc88`。
+`ef6b237ce84e7c106368a4cbdf64879d295fb01a278d8501640c0397691c9ab0`。
 手动写入前先备份当前 boot。本机 bootloader 拒绝 `fastboot flash boot_*`。
 
 </details>
@@ -131,11 +130,13 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 - 软件异步与同步压缩的 CPU 预算独立，极端负载下可能叠加。
 - `memory.reclaim` 异步批次共享全局异步池；并发很高时可能出现 `pool_empty`，此时自动回退同步，不保证所有请求都走异步。
 - `async_proactive` 是运行时状态，重启后由 Addon 根据主动回收配置恢复，不能替代 Addon 的持久化配置。
+- AutoFDO profile 采样树包含已撤回的 #93 kmap，且未重新采样；两版都不把 QEMU 或启动验收描述为长期真机性能收益。
 
 ## 版本历史
 
 | 版本 | 关键变化 |
 |---|---|
+| `#95` | 统一 #92 直写；ThinLTO 与 ThinLTO + AutoFDO 双构建；#93 kmap 不采用 |
 | `#91` | `memory.reclaim` 复用 Memcomp 异步执行；持久双缓冲、目标收割；Addon v1.7.0 联动 |
 | `#90` | 持久批次、提前归还、部分收割、紧急异步、缺页引用修复 |
 | `#70b` / `#70` | codec 持久化 boot cmdline；Zstd 工作区约 −54% |
