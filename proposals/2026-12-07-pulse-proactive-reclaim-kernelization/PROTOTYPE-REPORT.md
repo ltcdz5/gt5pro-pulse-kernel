@@ -25,6 +25,7 @@ PR #11 的方向和边界基本正确，但不能把“完整内核化”直接�
 ## 2. 实际实现
 
 补丁：`0001-mm-memcomp-proactive-controller-prototype.patch`
+（SHA-256 `0b88bf6f2b07f81398460bb1aebdf7b50411d2c962e7e4b01e403619b5562afc`）
 
 - 新增 `CONFIG_MEMCOMP_PROACTIVE_CONTROLLER`，默认 `n`，依赖 `MEMCOMP && MEMCG`。
 - 在 `wakeup_kswapd()` 的 kswapd 唤醒路径中调用
