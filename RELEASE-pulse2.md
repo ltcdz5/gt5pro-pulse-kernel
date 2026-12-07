@@ -4,7 +4,7 @@ Pulse2 是 memcomp 从 Android 6.12 移植到 Linux 6.1.157 的首个测试系�
 
 ## 更新
 
-- `#29` 修正 `MADV_PAGEOUT` / `MADV_COLD` 对普通 swap 条目的判断，参考社区 kernel_manifest 项目的实现并适配 Pulse2。
+- `#29` 修正 `MADV_PAGEOUT` / `MADV_COLD` 对普通 swap 条目的判断，参考 ferstar 的实现并适配 Pulse2。
 - `#30` 将 `UFFDIO_MOVE` 的 PMD 检查移到取 PTE 地址和锁之前，遇到页表切换时走原有重试路径。
 - `#31` 修正 `UFFDIO_MOVE` 整块大页迁移等待使用的锁地址，以及 PTE 路径重试成功后残留的旧 `-EAGAIN`；补回 shrinker 默认扫描权重、处理 shrinker 注册失败，soft-dirty 判定改用 6.1 官方 helper。
 - `#34` 修正 tmpfs 压缩条目发布窗口内读方反复分配记账的问题（有界等待后再分配），`shmem_swaplist` 改为持锁完成 `swapped++`。异步压缩补充失败与跳过统计，删除遗留调试埋点。
@@ -36,4 +36,4 @@ Pulse2 是 memcomp 从 Android 6.12 移植到 Linux 6.1.157 的首个测试系�
 
 本预发布只保留 `#39` 的最新文件。`#39` 未经真机测试，旧版产物已从预发布移除，仅在本机留档。
 
-完整补丁清单与安装说明见[项目 README](https://github.com/ltcdz5/gt5pro-pulse-kernel)。构建见[对应源码说明](https://github.com/ltcdz5/gt5pro-pulse-kernel/tree/main/source-r39)。memcomp 上游为 [nakixii/memcomp](https://github.com/nakixii/memcomp)。PAGEOUT/COLD 修复参考社区 kernel_manifest 项目。
+完整补丁清单与安装说明见[项目 README](https://github.com/ltcdz5/gt5pro-pulse-kernel)。构建见[对应源码说明](https://github.com/ltcdz5/gt5pro-pulse-kernel/tree/main/source-r39)。memcomp 上游为 [nakixii/memcomp](https://github.com/nakixii/memcomp)。PAGEOUT/COLD 修复参考 [ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest/commit/588b9fef7457b6db587bf57428938bf6d870d435)。

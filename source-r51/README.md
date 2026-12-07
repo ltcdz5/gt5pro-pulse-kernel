@@ -21,4 +21,4 @@ bash cert_gate.sh ./out-r51 ./kernel/common
 
 #51 从 #49 派生，与其最终配置和导出符号表逐字节一致。`memcomp.codec_wait=1` 时，内核允许 MemGuard 在启动阶段提交一次算法选择，超时使用启动参数或默认 Zstd。LZ4 走同步，Zstd 可用 kswapd 后台异步。运行中仍可通过 `async_enabled` 切换后台异步策略。
 
-内核基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635) 的 `oneplus/sm8635_b_16.0.0_nord_5`，memcomp 原实现来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)。社区 kernel_manifest 项目提供 PAGEOUT/COLD 修复和监控数据项参考。内核与模块脚本沿用各自许可，字体归各自权利方。更多来源见仓库 README。
+内核基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635) 的 `oneplus/sm8635_b_16.0.0_nord_5`，memcomp 原实现来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)。ferstar 的 [kernel_manifest](https://github.com/ferstar/kernel_manifest/tree/v20261125) 提供 PAGEOUT/COLD 修复和监控数据项参考。内核与模块脚本沿用各自许可，字体归各自权利方。更多来源见仓库 README。

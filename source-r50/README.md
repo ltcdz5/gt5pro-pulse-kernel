@@ -23,4 +23,4 @@ bash cert_gate.sh ./out-r50 ./kernel/common
 
 随包的 `oem_build_time_key.pem` 含两张公开证书。`cert_gate.sh` 会在构建证书列表和裸内核中检查两张证书。#50 的最终配置和导出符号表与 #49 逐字节相同。KUnit 构建配置沿用 #47，发布时默认关闭测试执行。
 
-内核与厂商基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635/tree/oneplus/sm8635_b_16.0.0_nord_5)，memcomp 来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)，算法标记思路和 WebUI 数据项参考社区 kernel_manifest 项目。许可证及原有版权声明随源码保留。
+内核与厂商基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635/tree/oneplus/sm8635_b_16.0.0_nord_5)，memcomp 来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)，算法标记思路和 WebUI 数据项参考 [ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest/tree/v20261125)。许可证及原有版权声明随源码保留。

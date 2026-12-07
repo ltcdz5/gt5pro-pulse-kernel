@@ -18,10 +18,6 @@
 - `flyme-hans.woff2`：Source Han Sans SC VF，Copyright 2014-2021 Adobe，见 `OFL-NotoSansSC.txt`
 - `noto-sans-sc.woff2`：Noto Sans SC Thin，Copyright 2014-2021 Adobe，见 `OFL-NotoSansSC.txt`
 
-## 参考资料
-
-- kernel_manifest 项目及其贡献者：PAGEOUT/COLD 修复与 Memcomp 监控数据项参考；相关代码继续适用其原始 GPL-2.0 许可证及版权声明。
-
 ## 其他
 
 第三方名称、商标和项目名称归其各自所有者。若某个文件附带的许可证与根目录 `LICENSE` 不一致，以该文件附带的许可证为准。

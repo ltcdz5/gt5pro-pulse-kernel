@@ -32,4 +32,4 @@ bash cert_gate.sh ./out-r66 ./kernel/common
 
 LZ4 保持 1.10.0，未升级到 1.11.1：只做了升级兼容评估，没有引入。
 
-内核基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635) 的 `oneplus/sm8635_b_16.0.0_nord_5`，memcomp 原实现来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)，Zstd 1.6.0 与参数缓存写法参考社区 kernel_manifest 项目。保留原作者署名与许可；其余来源见仓库 README。
+内核基线来自 [OnePlusOSS](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635) 的 `oneplus/sm8635_b_16.0.0_nord_5`，memcomp 原实现来自 [nakixii/memcomp](https://github.com/nakixii/memcomp)，Zstd 1.6.0 与参数缓存写法参考 ferstar 的 [kernel_manifest](https://github.com/ferstar/kernel_manifest)。保留原作者署名与许可；其余来源见仓库 README。

@@ -47,7 +47,7 @@ KernelSU 模块 ID 为 `pulse_kernel_addon`，整合两部分功能：
 
 - [OnePlusOSS SM8650 内存管理源码](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8650/tree/oneplus/sm8650_v_15.0.0_oneplus12/vendor/oplus/kernel/mm)：hybridswapd 的水位、时间窗口预算、空轮退避和 CPU 闸门思路。
 - [ACLaniakea/coloros-pad-fixes](https://github.com/ACLaniakea/coloros-pad-fixes)：ColorOS 内存回收、refault 和亮屏窗口排查参考。
-- kernel_manifest 社区项目：Memcomp 监控数据项参考，页面和数据读取为独立实现。
+- [ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest)：Memcomp 监控数据项参考，页面和数据读取为独立实现。
 - [KernelSU](https://kernelsu.org/guide/module.html)：模块安装、WebUI 和 NoMount 元模块挂载机制。
 
 模块源码与发布仓库脚本采用 GPL-2.0。二次分发请保留来源和许可证。
