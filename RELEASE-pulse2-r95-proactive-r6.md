@@ -17,6 +17,41 @@
 - 目标必须在整棵 memcg 子树的 `oom_score_adj >= 900` 时才会被选中；后台保护是检查-回收协作，不是原子隔离。
 - `proactive_owner` 区分 `none/kernel/addon`，内核与 Addon 不并行持有主动回收控制面。
 
+## 测试数据与量化对比
+
+以下数据用于说明控制面开销和功能等价性，不代表流畅度、帧时间或整机耗电收益。
+
+### ARM64 QEMU 低负载 A/B/C
+
+4 vCPU / 512 MiB，A=Addon daemon、B=内核控制、C=双方关闭，组间独立冷启动。
+
+| 指标 | A：Addon daemon | B：内核控制 | C：全部关闭 |
+|---|---:|---:|---:|
+| 无独立事件全局压力后台 `pgsteal` | 2,048 页 | 2,048 页 | 0 |
+| 首次完成耗时 | 5,426 ms | 5,636 ms | — |
+| 24 秒空闲控制面 CPU | 9.10 ms | 80.7 µs | 0 |
+| 24 秒空闲 worker/扫描次数 | 0（daemon 约 5 秒扫描） | 4 | 0 |
+
+- B 与 A 后台回收页数相同（2,048 页），首次完成耗时相差 +210 ms（约 +3.9%）。
+- 24 秒空闲控制面 CPU：B 比 A 低约 99.1%。
+- 口径说明：Addon 使用 daemon `utime+stime`，内核使用 proactive worker 运行时间，两者不是完全同一层级，不能直接外推整机功耗。
+
+### RMX3888 真机 60 秒空载对照
+
+| 指标 | A：Addon daemon | B：内核控制 | C：全部关闭 |
+|---|---:|---:|---:|
+| 控制面 CPU（60 秒增量） | 20 ms（`utime+stime` +2 tick） | 0.254 ms（`worker_cpu_ns` +253,698 ns） | 0 |
+| 扫描/工作执行增量 | `scans` +12 | `work_runs` +15 | 0 |
+| 主动回收请求 / 实际回收页 | 0 / 0 | 0 / 0 | 0 / 0 |
+
+- 该窗口 MemAvailable 保持约 42%–53%，高于 28% high-water，三组均未触发实际回收；因此这里只比较控制面开销，不能当作真实回收收益。
+- 空载控制面 CPU：内核控制比 Addon daemon 低约 98.7%。
+
+### WebUI 自动化
+
+- `node --check webroot/app.js` 通过；`node tests/webui.cjs` 通过。
+- 390px 与 320px 截图检查通过，无横向溢出；图例、增量、复制日志、作者链接和底栏风险提示均有自动化断言覆盖。
+
 ## Addon 1.8.1
 
 - 延续 `backend=auto`：检测到可写 `proactive_owner/proactive_enabled/proactive_target_pid` 时使用内核控制面，旧内核自动回退 Addon daemon。
