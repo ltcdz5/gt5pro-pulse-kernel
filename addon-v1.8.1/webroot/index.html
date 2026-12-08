@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self' 'unsafe-inline'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+  <title>Pulse 内核附加模块</title>
+  <link rel="stylesheet" href="/internal/colors.css">
+  <link rel="stylesheet" href="/internal/insets.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="toolbar">
+      <div class="wordmark">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-7 4 14 3-7h6"/></svg>
+        <h1>Pulse 内核附加模块</h1>
+      </div>
+      <button class="icon-button" id="refresh" type="button" aria-label="立即刷新">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.2 6m2.2-12v6h-6"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <section class="overview" aria-labelledby="memory-heading">
+      <div class="overview-heading">
+        <h2 id="memory-heading">内存概览</h2>
+        <span id="sample-state" class="sample-state" role="status">正在读取</span>
+      </div>
+      <div class="memory">
+        <div class="gauge" id="gauge" role="meter" aria-label="已用内存比例" aria-valuemin="0" aria-valuemax="100">
+          <span id="available-percent">—</span>
+        </div>
+        <dl class="memory-values">
+          <div><dt>内存 PSI</dt><dd id="reclaim-psi">—</dd></div>
+          <div><dt>CPU PSI</dt><dd id="reclaim-cpu">—</dd></div>
+        </dl>
+      </div>
+      <div class="memory-numbers">
+        <div><dt>已用</dt><dd id="used">—</dd></div>
+        <div><dt>总容量</dt><dd id="total">—</dd></div>
+      </div>
+      <div class="overview-reclaim">
+        <div class="overview-reclaim-head">
+          <span class="overview-reclaim-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.2 6M20 5v6h-6"/></svg>
+          </span>
+          <h3>主动回收</h3>
+          <span id="reclaim-state" class="chip">—</span>
+        </div>
+        <dl class="overview-reclaim-rows">
+          <div><dt>累计动作 / 有效</dt><dd id="reclaim-actions">—</dd></div>
+          <div><dt>累计释放</dt><dd id="reclaim-released">—</dd></div>
+          <div><dt>累计扫描</dt><dd id="reclaim-scans">—</dd></div>
+          <div><dt>运行</dt><dd id="reclaim-uptime">—</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="memcomp-heading">
+      <div class="section-heading">
+        <h2 id="memcomp-heading">Memcomp</h2>
+        <span id="codec" class="chip">—</span>
+      </div>
+      <p id="memcomp-message" class="message" hidden></p>
+      <div class="compression">
+        <div class="compression-card compression-ratio">
+          <div class="compression-card-head">
+            <dt>压缩池效率</dt>
+            <small id="ratio-note">压缩前 / 池占用</small>
+          </div>
+          <dd id="ratio">—</dd>
+          <div class="ratio-track" aria-hidden="true"><span id="ratio-bar"></span></div>
+        </div>
+        <div class="compression-card"><dt>压缩前数据</dt><dd id="logical">—</dd></div>
+        <div class="compression-card"><dt>压缩后数据</dt><dd id="payload">—</dd></div>
+        <div class="compression-card"><dt>压缩池占用</dt><dd id="pool">—</dd></div>
+      </div>
+      <details class="diagnostic">
+        <summary>回收与错误计数</summary>
+        <dl class="rows">
+          <div><dt>后台压缩</dt><dd id="background">—</dd></div>
+          <div><dt>直接回收压缩</dt><dd id="direct">—</dd></div>
+          <div><dt>异步批次</dt><dd id="batches">—</dd></div>
+          <div><dt>压缩失败</dt><dd id="failures">—</dd></div>
+          <div><dt>内核 OOM</dt><dd id="oom">—</dd></div>
+          <div><dt>交换空间</dt><dd id="swap">—</dd></div>
+        </dl>
+      </details>
+    </section>
+
+    <section class="section" aria-labelledby="controls-heading">
+      <div class="section-heading"><h2 id="controls-heading">压缩设置</h2></div>
+      <div class="settings">
+        <div class="setting">
+          <div class="setting-label"><h3 id="mode-label">回收策略</h3><span id="mode-text">—</span></div>
+          <div class="segments" role="group" aria-labelledby="mode-label">
+            <button id="mode-sync" type="button" aria-pressed="false" disabled>全同步</button>
+            <button id="mode-hybrid" type="button" aria-pressed="false" disabled>后台异步</button>
+          </div>
+        </div>
+        <div class="setting">
+          <div class="setting-label"><h3 id="codec-label">压缩算法</h3><span id="codec-text">—</span></div>
+          <div class="segments" role="group" aria-labelledby="codec-label">
+            <button id="codec-zstd" type="button" aria-pressed="false" disabled>Zstd</button>
+            <button id="codec-lz4" type="button" aria-pressed="false" disabled>LZ4</button>
+          </div>
+        </div>
+      </div>
+      <p id="operation" class="message" role="status" hidden></p>
+    </section>
+
+    <section class="section" aria-labelledby="guard-heading">
+      <div class="section-heading"><h2 id="guard-heading">厂商内存管理屏蔽</h2><span id="guard-status" class="summary-text">—</span></div>
+      <dl class="rows guard-rows">
+        <div><dt>OSense</dt><dd id="guard-osense">—</dd></div>
+        <div><dt>Nirvana</dt><dd id="guard-nirvana">—</dd></div>
+      </dl>
+    </section>
+    <section class="section" aria-labelledby="reclaim-heading">
+      <div class="section-heading"><h2 id="reclaim-heading">主动回收控制</h2><span class="summary-text">按需触发</span></div>
+      <dl class="settings reclaim-settings">
+        <div><dt>控制方式</dt><dd id="reclaim-backend">—</dd></div>
+        <div><dt>触发水位</dt><dd id="reclaim-water">—</dd></div>
+        <div><dt>PSI 阈值</dt><dd id="reclaim-psi-threshold">—</dd></div>
+        <div><dt>单次 / 冷却</dt><dd id="reclaim-step">—</dd></div>
+        <div><dt>CPU / 最小 anon</dt><dd id="reclaim-limits">—</dd></div>
+        <div><dt>次级层</dt><dd id="reclaim-secondary">—</dd></div>
+        <div><dt>内核异步</dt><dd id="reclaim-kernel-async">—</dd></div>
+      </dl>
+      <div class="reclaim-controls">
+        <button id="reclaim-toggle" class="primary" type="button">启用</button>
+        <button id="reclaim-once" class="plain" type="button">立即检查</button>
+        <button id="reclaim-restart" class="plain" type="button">重启</button>
+      </div>
+      <div class="reclaim-chart">
+        <div class="chart-head">
+          <span class="chart-title">回收趋势</span>
+          <span class="chart-total">累计动作 <b id="chart-actions-total">—</b> 个</span>
+        </div>
+        <ul class="chart-legend">
+          <li><i class="legend-swatch legend-used" aria-hidden="true"></i><span class="legend-label">内存已用 · 面积（占总容量 %）</span><b class="legend-value" id="chart-used">—</b></li>
+          <li><i class="legend-swatch legend-psi" aria-hidden="true"></i><span class="legend-label">内存 PSI · 虚线（%）</span><b class="legend-value" id="chart-psi">—</b></li>
+          <li><i class="legend-swatch legend-cpu" aria-hidden="true"></i><span class="legend-label">CPU PSI · 点线（%）</span><b class="legend-value" id="chart-cpu">—</b></li>
+          <li><i class="legend-swatch legend-actions" aria-hidden="true"></i><span class="legend-label">本次新增动作 · 柱（个）</span><b class="legend-value" id="chart-actions-delta">—</b></li>
+        </ul>
+        <canvas id="reclaim-chart" aria-label="内存已用、PSI 与本次新增动作趋势图"></canvas>
+        <div class="chart-scale"><span>内存已用刻度 0%–100%</span><span>PSI 刻度 0%–20%</span></div>
+      </div>
+      <div class="log-head">
+        <span id="copy-log-status" class="copy-status" role="status"></span>
+        <button id="copy-log" class="log-copy" type="button">一键复制</button>
+      </div>
+      <details class="diagnostic">
+        <summary>回收日志</summary>
+        <pre id="reclaim-log" class="log">—</pre>
+      </details>
+    </section>
+    <section class="about" aria-labelledby="about-heading">
+      <h2 id="about-heading">关于</h2>
+      <dl>
+        <div><dt>内核版本</dt><dd id="kernel-version">—</dd></div>
+        <div><dt>附加模块</dt><dd id="module-version">—</dd></div>
+        <div>
+          <dt>GitHub</dt>
+          <dd>
+            <a id="author-github" href="https://github.com/ltcdz5" target="_blank" rel="noopener noreferrer">
+              @ltcdz5
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+            </a>
+          </dd>
+        </div>
+        <div><dt>酷安</dt><dd id="author-coolapk" class="author-coolapk">—</dd></div>
+        <div>
+          <dt>项目地址</dt>
+          <dd>
+            <a id="project-link" href="https://github.com/ltcdz5/gt5pro-pulse-kernel" target="_blank" rel="noreferrer">
+              gt5pro-pulse-kernel
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+            </a>
+          </dd>
+        </div>
+      </dl>
+      <div class="about-update">
+        <button id="check-update" class="plain" type="button">检查更新</button>
+        <span id="update-status" class="update-status" role="status">点击检查最新发布</span>
+      </div>
+      <details id="update-details" class="update-details" hidden>
+        <summary>最新版本内容</summary>
+        <pre id="update-body" class="update-body">—</pre>
+      </details>
+    </section>
+    <footer>
+      <span id="kernel">—</span>
+      <time id="updated"></time>
+      <p class="footer-risk">实验性内核与模块，刷机、性能与稳定性风险自担。</p>
+    </footer>
+  </main>
+</body>
+</html>

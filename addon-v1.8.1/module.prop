@@ -1,0 +1,6 @@
+id=pulse_kernel_addon
+name=Pulse 内核附加模块
+version=1.8.1
+versionCode=181
+author=Pulse
+description=整合 Memcomp 内存管理屏蔽与原生主动回收，提供内存用量、实时趋势和更新检查。适用于真我 GT5 Pro (RMX3888)。
