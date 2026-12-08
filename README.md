@@ -31,10 +31,14 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 <img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
-这张图以 #95 源码为准：kswapd 与 `memory.reclaim` 在允许时进入共享的 fill/busy
+这张图以 #95 的压缩执行架构为基础，并补充 [R6 原生主动回收实验版](RELEASE-pulse2-r95-proactive-r6.md) 的控制层。
+R6 内核控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg，保留 5 秒兜底轮询；
+Addon v1.8.1 仍负责开机初始化、启停、参数恢复和监控，并与内核协调互斥控制权。
+推荐基线 #95 + Addon v1.7.0 仍由用户态 daemon 选择 cgroup，经 `memory.reclaim` 发起主动回收。
+
+两种控制方式均复用既有回收执行路径：kswapd 与主动回收在允许时进入共享 fill/busy
 持久批次和 Zstd worker；direct reclaim 保持同步，异步池耗尽或失败时回退同步存储。
-目标收割点、`memory.reclaim` 完成语义和预算约束也在图中标出。Addon 只负责用户态策略、
-cgroup 选择、冷却和前台保护，内核负责实际扫描、压缩、发布和释放。
+目标收割、预算约束及压缩结果验收保持原有语义。R6 尚未脱离 Addon 的开机初始化，也不替代 #95 推荐基线。
 
 为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
