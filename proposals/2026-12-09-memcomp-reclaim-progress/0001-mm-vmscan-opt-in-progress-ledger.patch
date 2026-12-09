@@ -1,0 +1,205 @@
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -86,7 +86,18 @@
+ EXPORT_TRACEPOINT_SYMBOL_GPL(mm_vmscan_direct_reclaim_end);
+ EXPORT_TRACEPOINT_SYMBOL_GPL(mm_vmscan_kswapd_wake);
+ 
+-struct memcomp_deferred;
++struct memcomp_deferred;
++#ifdef CONFIG_MEMCOMP
++/* Request-local counters; no page references or changes to reclaim policy. */
++struct mc_progress_diag {
++	unsigned long calls, scanned, returned;
++	unsigned long calls_with_withheld, scanned_with_withheld, withheld_peak;
++	unsigned long rounds, round_scanned, rounds_with_withheld;
++	unsigned long rounds_covered, final_flush;
++	unsigned long mglru_calls[2], mglru_returned[2];
++	int min_priority;
++};
++#endif
+ 
+ struct scan_control {
+ 	/* How many pages shrink_list() should reclaim */
+@@ -187,8 +198,11 @@
+ #ifdef CONFIG_MEMCOMP
+ 	struct memcomp_deferred *memcomp;
+ #endif
+-	ANDROID_VENDOR_DATA(1);
+-};
++	ANDROID_VENDOR_DATA(1);
++#ifdef CONFIG_MEMCOMP
++	struct mc_progress_diag *mc_progress_diag;
++#endif
++};
+ 
+ #ifdef CONFIG_MEMCOMP
+ 
+@@ -1783,7 +1797,15 @@
+ {
+ 	return !kstrtobool(value, &memcomp_async_proactive);
+ }
+-__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++
++static bool memcomp_progress_diag __ro_after_init;
++
++static int __init memcomp_progress_diag_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_progress_diag);
++}
++__setup("memcomp.progress_diag=", memcomp_progress_diag_setup);
+ 
+ #define MEMCOMP_EARLY_FREE_PAGES 16
+ 
+@@ -2274,9 +2296,13 @@
+ #endif
+ #ifdef CONFIG_MEMCOMP
+ 	struct memcomp_deferred local_deferred;
+-	struct memcomp_deferred *mc_deferred;
+-
+-	mc_deferred = sc->memcomp;
++	struct memcomp_deferred *mc_deferred;
++	struct mc_progress_diag *progress = sc->mc_progress_diag;
++	unsigned long progress_scan_start = sc->nr_scanned;
++	unsigned long prior_withheld = sc->memcomp ?
++					sc->memcomp->nr_reclaimed : 0;
++
++	mc_deferred = sc->memcomp;
+ 	if (!mc_deferred) {
+ 		memcomp_deferred_init(&local_deferred);
+ 		mc_deferred = &local_deferred;
+@@ -3103,9 +3129,25 @@
+ 	list_splice(&ret_folios, folio_list);
+ 	count_vm_events(PGACTIVATE, pgactivate);
+ 
+-	if (plug)
+-		swap_write_unplug(plug);
+-	return nr_reclaimed;
++	if (plug)
++		swap_write_unplug(plug);
++#ifdef CONFIG_MEMCOMP
++	if (progress) {
++		unsigned long scanned = sc->nr_scanned >= progress_scan_start ?
++				sc->nr_scanned - progress_scan_start : 0;
++
++		progress->calls++;
++		progress->scanned += scanned;
++		progress->returned += nr_reclaimed;
++		if (prior_withheld) {
++			progress->calls_with_withheld++;
++			progress->scanned_with_withheld += scanned;
++		}
++		progress->withheld_peak = max(progress->withheld_peak,
++				(unsigned long)mc_deferred->nr_reclaimed);
++	}
++#endif
++	return nr_reclaimed;
+ }
+ 
+ unsigned int reclaim_clean_pages_from_list(struct zone *zone,
+@@ -6338,8 +6380,14 @@
+ 	if (list_empty(&list))
+ 		return scanned;
+ retry:
+-	reclaimed = shrink_folio_list(&list, pgdat, sc, &stat, false);
+-	sc->nr_reclaimed += reclaimed;
++	reclaimed = shrink_folio_list(&list, pgdat, sc, &stat, false);
++	sc->nr_reclaimed += reclaimed;
++#ifdef CONFIG_MEMCOMP
++	if (sc->mc_progress_diag && (type == 0 || type == 1)) {
++		sc->mc_progress_diag->mglru_calls[type]++;
++		sc->mc_progress_diag->mglru_returned[type] += reclaimed;
++	}
++#endif
+ 
+ 	list_for_each_entry_safe_reverse(folio, next, &list, lru) {
+ 		if (!folio_evictable(folio)) {
+@@ -8235,8 +8283,24 @@
+ 		if (!sc->proactive)
+ 			vmpressure_prio(sc->gfp_mask, sc->target_mem_cgroup,
+ 					sc->priority);
+-		sc->nr_scanned = 0;
+-		shrink_zones(zonelist, sc);
++		sc->nr_scanned = 0;
++		shrink_zones(zonelist, sc);
++#ifdef CONFIG_MEMCOMP
++		if (sc->mc_progress_diag) {
++			struct mc_progress_diag *p = sc->mc_progress_diag;
++			unsigned long withheld = sc->memcomp ?
++						sc->memcomp->nr_reclaimed : 0;
++
++			p->rounds++;
++			p->round_scanned += sc->nr_scanned;
++			p->min_priority = min(p->min_priority, (int)sc->priority);
++			if (withheld)
++				p->rounds_with_withheld++;
++			if (sc->nr_reclaimed < sc->nr_to_reclaim &&
++			    withheld >= sc->nr_to_reclaim - sc->nr_reclaimed)
++				p->rounds_covered++;
++		}
++#endif
+ 
+ #if defined(CONFIG_CONT_PTE_HUGEPAGE) && CONFIG_POOL_ASYNC_RECLAIM
+ 		if (sc->gfp_mask & POOL_USER_ALLOC_MASK &&
+@@ -8700,10 +8764,11 @@
+ 	unsigned long nr_reclaimed;
+ 	unsigned int noreclaim_flag;
+ #ifdef CONFIG_MEMCOMP
+-	struct memcomp_deferred mc_deferred;
+-	bool mc_proactive = false;
+-#endif
+-	struct scan_control sc = {
++	struct memcomp_deferred mc_deferred;
++	struct mc_progress_diag progress = { .min_priority = DEF_PRIORITY };
++	bool mc_proactive = false;
++#endif
++	struct scan_control sc = {
+ 		.nr_to_reclaim = max(nr_pages, SWAP_CLUSTER_MAX),
+ 		.gfp_mask = (current_gfp_context(gfp_mask) & GFP_RECLAIM_MASK) |
+ 				(GFP_HIGHUSER_MOVABLE & ~GFP_RECLAIM_MASK),
+@@ -8739,8 +8804,10 @@
+ 	 * waits for every batch, preserving memory.reclaim completion
+ 	 * semantics.  Ordinary memcg reclaim keeps its per-scan behaviour.
+ 	 */
+-	if (sc.proactive && READ_ONCE(memcomp_async_proactive)) {
+-		memcomp_deferred_init(&mc_deferred);
++	if (sc.proactive && memcomp_progress_diag && nr_pages >= 8192)
++		sc.mc_progress_diag = &progress;
++	if (sc.proactive && READ_ONCE(memcomp_async_proactive)) {
++		memcomp_deferred_init(&mc_deferred);
+ 		memcomp_deferred_bind(&mc_deferred, MEMCOMP_RECLAIM_PROACTIVE,
+ 				      memcg, false, true);
+ 		sc.memcomp = &mc_deferred;
+@@ -8755,10 +8822,27 @@
+ 	nr_reclaimed = do_try_to_free_pages(zonelist, &sc);
+ 
+ #ifdef CONFIG_MEMCOMP
+-	if (mc_proactive) {
+-		memcomp_flush_deferred(&mc_deferred, &sc);
+-		nr_reclaimed = sc.nr_reclaimed;
+-	}
++	if (mc_proactive) {
++		unsigned long before = sc.nr_reclaimed;
++
++		memcomp_flush_deferred(&mc_deferred, &sc);
++		nr_reclaimed = sc.nr_reclaimed;
++		if (sc.mc_progress_diag)
++			progress.final_flush = sc.nr_reclaimed - before;
++	}
++	if (sc.mc_progress_diag) {
++		pr_info("memcomp progress pid=%d async=%d requested=%lu returned=%lu calls=%lu scanned=%lu shrink_returned=%lu withheld_calls=%lu withheld_scans=%lu withheld_peak=%lu\n",
++			current->pid, mc_proactive, nr_pages, nr_reclaimed,
++			progress.calls, progress.scanned, progress.returned,
++			progress.calls_with_withheld, progress.scanned_with_withheld,
++			progress.withheld_peak);
++		pr_info("memcomp progress pid=%d rounds=%lu round_scanned=%lu min_priority=%d withheld_rounds=%lu covered_rounds=%lu final_flush=%lu mglru_anon_calls=%lu mglru_file_calls=%lu mglru_anon_returned=%lu mglru_file_returned=%lu\n",
++			current->pid, progress.rounds, progress.round_scanned,
++			progress.min_priority, progress.rounds_with_withheld,
++			progress.rounds_covered, progress.final_flush,
++			progress.mglru_calls[0], progress.mglru_calls[1],
++			progress.mglru_returned[0], progress.mglru_returned[1]);
++	}
+ #endif
+ 
+ 	memalloc_noreclaim_restore(noreclaim_flag);
