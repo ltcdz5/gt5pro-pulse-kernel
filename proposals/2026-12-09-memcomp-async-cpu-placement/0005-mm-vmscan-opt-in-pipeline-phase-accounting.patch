@@ -1,0 +1,322 @@
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -13,7 +13,9 @@
+ #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+ 
+ #include <linux/mm.h>
+-#include <linux/sched/mm.h>
++#include <linux/sched/mm.h>
++#include <linux/sched/cputime.h>
++#include <linux/timekeeping.h>
+ #include <linux/module.h>
+ #include <linux/gfp.h>
+ #include <linux/kernel_stat.h>
+@@ -1783,7 +1785,74 @@
+ {
+ 	return !kstrtobool(value, &memcomp_async_proactive);
+ }
+-__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++
++/* Request-local diagnostic: opt in only on a dedicated test boot. */
++static bool memcomp_pipeline_diag __ro_after_init;
++
++static int __init memcomp_pipeline_diag_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_pipeline_diag);
++}
++__setup("memcomp.pipeline_diag=", memcomp_pipeline_diag_setup);
++
++enum mc_pipeline_phase {
++	MC_PIPE_TLB, MC_PIPE_PREP, MC_PIPE_QUEUE, MC_PIPE_WAIT,
++	MC_PIPE_STORE, MC_PIPE_PUT, MC_PIPE_PREFIX, MC_PIPE_NR,
++};
++
++struct mc_pipeline_diag {
++	u64 cpu[MC_PIPE_NR];
++	u64 wall[MC_PIPE_NR];
++	unsigned long calls[MC_PIPE_NR];
++	unsigned long batches, batch_pages, prefix_polls, prefix_pages;
++	unsigned long scan_calls, scan_pages, withheld_peak;
++};
++
++struct mc_pipeline_stamp {
++	u64 cpu, wall;
++};
++
++static struct mc_pipeline_stamp mc_pipeline_start(struct mc_pipeline_diag *p)
++{
++	struct mc_pipeline_stamp s = { };
++
++	if (p) {
++		s.cpu = task_sched_runtime(current);
++		s.wall = ktime_get_ns();
++	}
++	return s;
++}
++
++static void mc_pipeline_end(struct mc_pipeline_diag *p,
++			     enum mc_pipeline_phase phase,
++			     struct mc_pipeline_stamp s)
++{
++	if (!p)
++		return;
++	p->wall[phase] += ktime_get_ns() - s.wall;
++	p->cpu[phase] += task_sched_runtime(current) - s.cpu;
++	p->calls[phase]++;
++}
++
++static void mc_pipeline_report(struct mc_pipeline_diag *p,
++			       unsigned long requested, unsigned long reclaimed)
++{
++	static const char * const names[MC_PIPE_NR] = {
++		"tlb", "prepare", "queue", "wait", "store", "put", "prefix"
++	};
++	unsigned int i;
++
++	pr_info("memcomp pipeline pid=%d requested=%lu reclaimed=%lu scans=%lu scan_pages=%lu withheld_peak=%lu batches=%lu batch_pages=%lu prefix_polls=%lu prefix_pages=%lu\n",
++		current->pid, requested, reclaimed, p->scan_calls, p->scan_pages,
++		p->withheld_peak, p->batches, p->batch_pages,
++		p->prefix_polls, p->prefix_pages);
++	for (i = 0; i < MC_PIPE_NR; i++)
++		pr_info("memcomp pipeline pid=%d phase=%s calls=%lu cpu_ns=%llu wall_ns=%llu\n",
++			current->pid, names[i], p->calls[i],
++			(unsigned long long)p->cpu[i],
++			(unsigned long long)p->wall[i]);
++}
+ 
+ #define MEMCOMP_EARLY_FREE_PAGES 16
+ 
+@@ -1883,9 +1952,10 @@
+ 	struct reclaim_stat *stat;
+ 	/* Urgent reclaim pays the synchronous tail to make progress now. */
+ 	bool urgent;
+-	bool persistent;
+-	unsigned int nr_reclaimed;
+-};
++	bool persistent;
++	unsigned int nr_reclaimed;
++	struct mc_pipeline_diag *diag;
++};
+ 
+ static void memcomp_deferred_reset_batch(struct memcomp_deferred_batch *batch)
+ {
+@@ -2062,9 +2132,14 @@
+ static void memcomp_store_batch(struct memcomp_deferred *d,
+ 				struct memcomp_deferred_batch *b)
+ {
+-	struct folio *folio, *next;
+-
+-	memcomp_async_wait(b->async);
++	struct folio *folio, *next;
++	struct mc_pipeline_diag *p = b->async ? d->diag : NULL;
++	struct mc_pipeline_stamp stamp;
++
++	stamp = mc_pipeline_start(p);
++	memcomp_async_wait(b->async);
++	mc_pipeline_end(p, MC_PIPE_WAIT, stamp);
++	stamp = mc_pipeline_start(p);
+ 	list_for_each_entry_safe(folio, next, &b->folios, lru) {
+ 		unsigned int first = b->submitted ? b->first_req[b->consumed++] :
+ 						   MEMCOMP_ASYNC_NO_REQ;
+@@ -2073,8 +2148,11 @@
+ 		memcomp_store_deferred(d, b->async, folio, first, b->source,
+ 				       b->target_memcg);
+ 	}
+-	memcomp_async_put(b->async);
+-	b->async = NULL;
++	mc_pipeline_end(p, MC_PIPE_STORE, stamp);
++	stamp = mc_pipeline_start(p);
++	memcomp_async_put(b->async);
++	mc_pipeline_end(p, MC_PIPE_PUT, stamp);
++	b->async = NULL;
+ 	b->nr_pages = 0;
+ 	b->consumed = 0;
+ 	b->submitted = false;
+@@ -2083,11 +2161,18 @@
+ static unsigned int memcomp_harvest_ready(struct memcomp_deferred *deferred)
+ {
+ 	struct memcomp_deferred_batch *batch = &deferred->busy;
+-	unsigned int ready, reclaimed = deferred->nr_reclaimed;
+-
+-	if (list_empty(&batch->folios))
+-		return 0;
+-	ready = memcomp_async_ready_prefix(batch->async);
++	unsigned int ready, reclaimed = deferred->nr_reclaimed;
++	struct mc_pipeline_diag *p = deferred->diag;
++	struct mc_pipeline_stamp stamp;
++
++	if (list_empty(&batch->folios))
++		return 0;
++	if (p)
++		p->prefix_polls++;
++	ready = memcomp_async_ready_prefix(batch->async);
++	if (!ready)
++		return 0;
++	stamp = mc_pipeline_start(p);
+ 	while (ready && !list_empty(&batch->folios)) {
+ 		struct folio *folio = list_first_entry(&batch->folios, struct folio, lru);
+ 		unsigned int first = batch->first_req[batch->consumed];
+@@ -2099,8 +2184,11 @@
+ 		memcomp_store_deferred(deferred, batch->async, folio, first,
+ 				       batch->source, batch->target_memcg);
+ 	}
+-	return deferred->nr_reclaimed - reclaimed;
+-}
++	mc_pipeline_end(p, MC_PIPE_PREFIX, stamp);
++	if (p)
++		p->prefix_pages += deferred->nr_reclaimed - reclaimed;
++	return deferred->nr_reclaimed - reclaimed;
++}
+ 
+ /*
+  * Hand what @d has kept back to the compressor, then store the batch before,
+@@ -2111,13 +2199,17 @@
+ static void memcomp_submit_deferred(struct memcomp_deferred *d, bool allow_async)
+ {
+ 	struct memcomp_deferred_batch *fill = &d->fill;
+-	struct memcomp_deferred_batch *busy = &d->busy;
+-	struct folio *folio;
+-
+-	if (list_empty(&fill->folios))
+-		return;
+-	/* No CPU may write through a stale entry once they are read. */
+-	try_to_unmap_flush();
++	struct memcomp_deferred_batch *busy = &d->busy;
++	struct folio *folio;
++	struct mc_pipeline_diag *p = d->diag;
++	struct mc_pipeline_stamp stamp;
++
++	if (list_empty(&fill->folios))
++		return;
++	/* No CPU may write through a stale entry once they are read. */
++	stamp = mc_pipeline_start(p);
++	try_to_unmap_flush();
++	mc_pipeline_end(p, MC_PIPE_TLB, stamp);
+ 	/*
+ 	 * Whether a batch is worth a worker is known only once its same-filled
+ 	 * pages are scanned out, since those are stored without a payload: the
+@@ -2125,13 +2217,23 @@
+ 	 * the scan here and lets the store do it once.
+ 	 */
+ 	if (allow_async && fill->nr_pages >= MEMCOMP_DEFER_MIN_PAGES) {
+-		unsigned int position = 0;
+-
+-		list_for_each_entry(folio, &fill->folios, lru)
+-			fill->first_req[position++] =
+-				memcomp_async_submit_index(fill->async, folio);
+-		if (memcomp_async_worth_start(fill->async) &&
+-		    memcomp_async_start(fill->async)) {
++		unsigned int position = 0;
++		bool started;
++
++		stamp = mc_pipeline_start(p);
++		list_for_each_entry(folio, &fill->folios, lru)
++			fill->first_req[position++] =
++				memcomp_async_submit_index(fill->async, folio);
++		mc_pipeline_end(p, MC_PIPE_PREP, stamp);
++		stamp = mc_pipeline_start(p);
++		started = memcomp_async_worth_start(fill->async) &&
++			  memcomp_async_start(fill->async);
++		mc_pipeline_end(p, MC_PIPE_QUEUE, stamp);
++		if (started) {
++			if (p) {
++				p->batches++;
++				p->batch_pages += fill->nr_pages;
++			}
+ 			memcomp_store_batch(d, busy);
+ 			list_splice_init(&fill->folios, &busy->folios);
+ 			busy->nr_pages = fill->nr_pages;
+@@ -2274,9 +2376,10 @@
+ #endif
+ #ifdef CONFIG_MEMCOMP
+ 	struct memcomp_deferred local_deferred;
+-	struct memcomp_deferred *mc_deferred;
+-
+-	mc_deferred = sc->memcomp;
++	struct memcomp_deferred *mc_deferred;
++	unsigned long mc_scan_start = sc->nr_scanned;
++
++	mc_deferred = sc->memcomp;
+ 	if (!mc_deferred) {
+ 		memcomp_deferred_init(&local_deferred);
+ 		mc_deferred = &local_deferred;
+@@ -3061,8 +3164,12 @@
+ 	/* 'folio_list' is always empty here */
+ #ifdef CONFIG_MEMCOMP
+ 	if (mc_deferred->persistent) {
+-		memcomp_submit_full(mc_deferred);
+-		/*
++		memcomp_submit_full(mc_deferred);
++		if (mc_deferred->diag)
++			mc_deferred->diag->withheld_peak = max(
++				mc_deferred->diag->withheld_peak,
++				(unsigned long)mc_deferred->nr_reclaimed);
++		/*
+ 		 * A persistent batch is still only a reservation until its
+ 		 * payload is published. Once completed plus queued pages cover
+ 		 * this reclaim request, harvest it here so the outer vmscan loop
+@@ -3103,10 +3210,17 @@
+ 	list_splice(&ret_folios, folio_list);
+ 	count_vm_events(PGACTIVATE, pgactivate);
+ 
+-	if (plug)
+-		swap_write_unplug(plug);
+-	return nr_reclaimed;
+-}
++	if (plug)
++		swap_write_unplug(plug);
++#ifdef CONFIG_MEMCOMP
++	if (mc_deferred->diag) {
++		mc_deferred->diag->scan_calls++;
++		if (sc->nr_scanned >= mc_scan_start)
++			mc_deferred->diag->scan_pages += sc->nr_scanned - mc_scan_start;
++	}
++#endif
++	return nr_reclaimed;
++}
+ 
+ unsigned int reclaim_clean_pages_from_list(struct zone *zone,
+ 					   struct list_head *folio_list)
+@@ -8700,8 +8814,9 @@
+ 	unsigned long nr_reclaimed;
+ 	unsigned int noreclaim_flag;
+ #ifdef CONFIG_MEMCOMP
+-	struct memcomp_deferred mc_deferred;
+-	bool mc_proactive = false;
++	struct memcomp_deferred mc_deferred;
++	struct mc_pipeline_diag mc_diag;
++	bool mc_proactive = false;
+ #endif
+ 	struct scan_control sc = {
+ 		.nr_to_reclaim = max(nr_pages, SWAP_CLUSTER_MAX),
+@@ -8743,8 +8858,13 @@
+ 		memcomp_deferred_init(&mc_deferred);
+ 		memcomp_deferred_bind(&mc_deferred, MEMCOMP_RECLAIM_PROACTIVE,
+ 				      memcg, false, true);
+-		sc.memcomp = &mc_deferred;
+-		mc_proactive = true;
++		sc.memcomp = &mc_deferred;
++		mc_proactive = true;
++		/* Avoid log floods from small autonomous controller requests. */
++		if (memcomp_pipeline_diag && nr_pages >= 8192) {
++			memset(&mc_diag, 0, sizeof(mc_diag));
++			mc_deferred.diag = &mc_diag;
++		}
+ 	}
+ #endif
+ 
+@@ -8756,8 +8876,10 @@
+ 
+ #ifdef CONFIG_MEMCOMP
+ 	if (mc_proactive) {
+-		memcomp_flush_deferred(&mc_deferred, &sc);
+-		nr_reclaimed = sc.nr_reclaimed;
++		memcomp_flush_deferred(&mc_deferred, &sc);
++		nr_reclaimed = sc.nr_reclaimed;
++		if (mc_deferred.diag)
++			mc_pipeline_report(mc_deferred.diag, nr_pages, nr_reclaimed);
+ 	}
+ #endif
+ 
