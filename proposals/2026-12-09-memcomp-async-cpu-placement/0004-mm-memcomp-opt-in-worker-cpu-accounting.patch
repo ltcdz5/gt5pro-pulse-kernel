@@ -1,0 +1,107 @@
+diff --git a/mm/memcomp.c b/mm/memcomp.c
+--- a/mm/memcomp.c
++++ b/mm/memcomp.c
+@@ -646,5 +646,14 @@
+ 	return !kstrtobool(value, &memcomp_partial_harvest);
+ }
+-__setup("memcomp.partial_harvest=", memcomp_partial_harvest_setup);
++__setup("memcomp.partial_harvest=", memcomp_partial_harvest_setup);
++
++/* Opt-in diagnosis: worker on-CPU time, not elapsed work time. */
++static bool memcomp_async_cpu_account __ro_after_init;
++
++static int __init memcomp_async_cpu_account_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_async_cpu_account);
++}
++__setup("memcomp.async_cpu_account=", memcomp_async_cpu_account_setup);
+ 
+ static int __init memcomp_async_setup(char *str)
+@@ -711,5 +720,9 @@
+ static atomic64_t memcomp_async_work_max_ns = ATOMIC64_INIT(0);
+ static atomic64_t memcomp_async_wait_ns = ATOMIC64_INIT(0);
+-static atomic64_t memcomp_async_wait_max_ns = ATOMIC64_INIT(0);
++static atomic64_t memcomp_async_wait_max_ns = ATOMIC64_INIT(0);
++static atomic64_t memcomp_async_worker_cpu_ns = ATOMIC64_INIT(0);
++static atomic64_t memcomp_async_worker_loop_ns = ATOMIC64_INIT(0);
++static atomic64_t memcomp_async_worker_samples = ATOMIC64_INIT(0);
++static atomic64_t memcomp_async_worker_pages = ATOMIC64_INIT(0);
+ 
+ #ifdef CONFIG_MEMCOMP_DEBUG_STATS
+@@ -5259,7 +5272,8 @@
+ 	struct memcomp_async *async = container_of(work, struct memcomp_async,
+ 						  work);
+-	ktime_t start = ktime_get();
+-	unsigned int active;
+-	unsigned int i;
++	ktime_t start = ktime_get();
++	u64 cpu_start = 0, wall_start = 0;
++	unsigned int active;
++	unsigned int i;
+ 
+ 	if (async->queued_at)
+@@ -5268,6 +5282,10 @@
+ 				      &memcomp_async_queue_max_ns);
+ 	active = atomic_inc_return(&memcomp_async_active);
+-	memcomp_async_note_peak(&memcomp_async_active_peak, active);
+-	for (i = 0; i < async->nr; i++) {
++	memcomp_async_note_peak(&memcomp_async_active_peak, active);
++	if (memcomp_async_cpu_account) {
++		cpu_start = task_sched_runtime(current);
++		wall_start = ktime_get_ns();
++	}
++	for (i = 0; i < async->nr; i++) {
+ 		struct memcomp_async_req *request = &async->reqs[i];
+ 		void *source;
+@@ -5297,6 +5315,15 @@
+ #endif
+ 	}
+-	memcomp_async_note_ns(start, ktime_get(), &memcomp_async_work_ns,
+-			      &memcomp_async_work_max_ns);
++	if (memcomp_async_cpu_account) {
++		u64 wall = ktime_get_ns() - wall_start;
++		u64 cpu = task_sched_runtime(current) - cpu_start;
++
++		atomic64_add(cpu, &memcomp_async_worker_cpu_ns);
++		atomic64_add(wall, &memcomp_async_worker_loop_ns);
++		atomic64_add(async->compressible_pages, &memcomp_async_worker_pages);
++		atomic64_inc(&memcomp_async_worker_samples);
++	}
++	memcomp_async_note_ns(start, ktime_get(), &memcomp_async_work_ns,
++			      &memcomp_async_work_max_ns);
+ 	atomic_dec(&memcomp_async_active);
+ 	if (atomic_dec_and_test(&async->pending))
+@@ -6827,5 +6854,22 @@
+ #endif
+ 
+-static struct kobj_attribute stat_attr = __ATTR_RO(stat);
++static ssize_t async_worker_cpu_show(struct kobject *kobj,
++				     struct kobj_attribute *attr, char *buf)
++{
++	return sysfs_emit(buf,
++			  "enabled %u\n"
++			  "worker_samples %llu\n"
++			  "worker_pages %llu\n"
++			  "worker_cpu_ns %llu\n"
++			  "worker_loop_ns %llu\n",
++			  (unsigned int)memcomp_async_cpu_account,
++			  (u64)atomic64_read(&memcomp_async_worker_samples),
++			  (u64)atomic64_read(&memcomp_async_worker_pages),
++			  (u64)atomic64_read(&memcomp_async_worker_cpu_ns),
++			  (u64)atomic64_read(&memcomp_async_worker_loop_ns));
++}
++
++static struct kobj_attribute async_worker_cpu_attr = __ATTR_RO(async_worker_cpu);
++static struct kobj_attribute stat_attr = __ATTR_RO(stat);
+ static struct kobj_attribute compressor_attr = __ATTR_RO(compressor);
+ static struct kobj_attribute boot_compressor_attr = __ATTR_RW(boot_compressor);
+@@ -6847,6 +6891,7 @@
+ 
+ static struct attribute *memcomp_attrs[] = {
+-	&stat_attr.attr,
+-	&compressor_attr.attr,
++	&stat_attr.attr,
++	&async_worker_cpu_attr.attr,
++	&compressor_attr.attr,
+ 	&boot_compressor_attr.attr,
+ 	&async_enabled_attr.attr,
