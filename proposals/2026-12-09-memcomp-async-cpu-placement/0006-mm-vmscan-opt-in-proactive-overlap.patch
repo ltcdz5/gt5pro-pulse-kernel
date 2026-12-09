@@ -1,0 +1,51 @@
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -1783,7 +1783,16 @@
+ {
+ 	return !kstrtobool(value, &memcomp_async_proactive);
+ }
+-__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++
++/* Experiment: keep one completed batch until the next is submitted. */
++static bool memcomp_async_overlap __ro_after_init;
++
++static int __init memcomp_async_overlap_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_async_overlap);
++}
++__setup("memcomp.async_overlap=", memcomp_async_overlap_setup);
+ 
+ #define MEMCOMP_EARLY_FREE_PAGES 16
+ 
+@@ -2214,8 +2223,27 @@
+ {
+ 	if (d->fill.nr_pages + nr_pages > MEMCOMP_ASYNC_PAGES)
+ 		memcomp_submit_deferred(d, true);
+-	if (memcomp_async_complete(d->busy.async))
+-		memcomp_store_batch(d, &d->busy);
++	if (memcomp_async_complete(d->busy.async)) {
++		/*
++		 * On non-urgent proactive reclaim, retain a completed busy
++		 * batch only while we own the next compatible fill batch.
++		 * Submitting fill will harvest busy immediately afterwards.
++		 * No extra batch is retained if the spare reservation fails.
++		 */
++		if (memcomp_async_overlap && d->busy.async && d->persistent &&
++		    d->source == MEMCOMP_RECLAIM_PROACTIVE && !d->urgent &&
++		    READ_ONCE(memcomp_async_proactive) &&
++		    d->fill.nr_pages + nr_pages <= MEMCOMP_ASYNC_PAGES &&
++		    (!d->fill.nr_pages ||
++		     (d->fill.source == d->source &&
++		      d->fill.target_memcg == d->target_memcg))) {
++			if (!d->fill.async)
++				d->fill.async = memcomp_async_get_spare();
++			if (d->fill.async)
++				return;
++		}
++		memcomp_store_batch(d, &d->busy);
++	}
+ 	if (d->fill.async || !d->busy.async ||
+ 	    nr_pages > MEMCOMP_ASYNC_PAGES)
+ 		return;

@@ -1,0 +1,85 @@
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -1771,7 +1771,15 @@
+ __setup("memcomp.early_free=", memcomp_early_free_setup);
+ 
+ static bool memcomp_async_urgent __ro_after_init;
+-bool memcomp_async_proactive __read_mostly;
++bool memcomp_async_proactive __read_mostly;
++/* Experimental: avoid the unused pre-unmap lease for queued proactive pages. */
++static bool memcomp_async_late_ctx __ro_after_init;
++
++static int __init memcomp_async_late_ctx_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_async_late_ctx);
++}
++__setup("memcomp.async_late_ctx=", memcomp_async_late_ctx_setup);
+ 
+ static int __init memcomp_async_urgent_setup(char *value)
+ {
+@@ -2001,8 +2009,8 @@
+ 	 * The lease is not held through the wait; there are few of them.  A
+ 	 * folio of a batch too small to have been submitted is compressed here.
+ 	 */
+-	ctx = memcomp_reclaim_ctx_get(nr_pages, source);
+-	if (!memcomp_store_after_unmap_index(folio, &ctx, async, first)) {
++	ctx = memcomp_reclaim_ctx_get(nr_pages, source);
++	if (!ctx || !memcomp_store_after_unmap_index(folio, &ctx, async, first)) {
+ 		memcomp_rollback_folio(folio);
+ 		goto activate;
+ 	}
+@@ -2591,8 +2599,23 @@
+ 					goto memcomp_fallback_swap;
+ 				}
+ 				memcomp_reserved = true;
+-				memcomp_defer_room(mc_deferred, nr_pages);
+-				memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
++				memcomp_defer_room(mc_deferred, nr_pages);
++				/*
++				 * The queued software/engine result is published using a
++				 * fresh lease in memcomp_store_deferred(). Only bypass
++				 * the eager lease for an already owned, compatible batch.
++				 * If deferral later fails, the inline store gets a lease.
++				 */
++				if (memcomp_async_late_ctx &&
++				    memcomp_source == MEMCOMP_RECLAIM_PROACTIVE &&
++				    mc_deferred->persistent && mc_deferred->fill.async &&
++				    mc_deferred->fill.nr_pages + nr_pages <= MEMCOMP_ASYNC_PAGES &&
++				    (!mc_deferred->fill.nr_pages ||
++				     (mc_deferred->fill.source == memcomp_source &&
++				      mc_deferred->fill.target_memcg == sc->target_mem_cgroup)) &&
++				    memcomp_may_defer(mc_deferred, folio))
++					goto anon_backing_ready;
++				memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
+ 									      memcomp_source);
+ 				if (!memcomp_ctx) {
+ 					memcomp_rollback_folio(folio);
+@@ -2759,8 +2782,11 @@
+ 					memcomp_reserved = false;
+ 					goto activate_locked;
+ 				}
+-				if (!memcomp_store_after_unmap(folio,
+-								       &memcomp_ctx)) {
++				if (!memcomp_ctx)
++					memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
++										      memcomp_source);
++				if (!memcomp_ctx || !memcomp_store_after_unmap(folio,
++								       &memcomp_ctx)) {
+ 					memcomp_rollback_folio(folio);
+ 					memcomp_reserved = false;
+ 					goto activate_locked;
+@@ -2788,8 +2814,11 @@
+ 				memcomp_reserved = false;
+ 				goto activate_locked;
+ 			}
+-			if (!memcomp_store_after_unmap(folio,
+-							       &memcomp_ctx)) {
++			if (!memcomp_ctx)
++				memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
++									      memcomp_source);
++			if (!memcomp_ctx || !memcomp_store_after_unmap(folio,
++							       &memcomp_ctx)) {
+ 				memcomp_rollback_folio(folio);
+ 				memcomp_reserved = false;
+ 				goto activate_locked;

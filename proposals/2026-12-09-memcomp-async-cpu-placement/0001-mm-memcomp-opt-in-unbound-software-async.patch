@@ -1,0 +1,57 @@
+diff --git a/mm/memcomp.c b/mm/memcomp.c
+--- a/mm/memcomp.c
++++ b/mm/memcomp.c
+@@ -639,7 +639,15 @@
+  */
+ static bool memcomp_shmem_on __read_mostly = true;
+ static bool memcomp_async_on __read_mostly = true;
+-static bool memcomp_partial_harvest __ro_after_init;
++static bool memcomp_partial_harvest __ro_after_init;
++/* Experimental placement A/B; retain the released policy by default. */
++static bool memcomp_async_unbound __ro_after_init;
++
++static int __init memcomp_async_unbound_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_async_unbound);
++}
++__setup("memcomp.async_unbound=", memcomp_async_unbound_setup);
+ 
+ static int __init memcomp_partial_harvest_setup(char *value)
+ {
+@@ -5344,8 +5352,10 @@
+ 	atomic_inc(&async->pending);
+ 	async->partial = memcomp_partial_harvest;
+ 	async->queued_at = ktime_get();
+-	if (queue_work_on(raw_smp_processor_id(),
+-			   memcomp_async_pool.software_wq, &async->work)) {
++	/* A bound worker can contend with the submitting reclaimer on one CPU. */
++	if (queue_work_on(memcomp_async_unbound ? WORK_CPU_UNBOUND :
++			  raw_smp_processor_id(),
++			  memcomp_async_pool.software_wq, &async->work)) {
+ 		atomic64_inc(&memcomp_async_batches);
+ 		atomic64_add(async->compressible_pages,
+ 			     &memcomp_async_compressible_pages);
+@@ -5520,9 +5530,10 @@
+ 		 * CPU compressor cannot take over the whole machine.
+ 		 */
+ 		max_active = memcomp_comp_budget_limit(num_online_cpus(), nr);
+-		software_wq = alloc_workqueue("memcomp-zstd",
+-					      WQ_MEM_RECLAIM,
+-					      max_active);
++		software_wq = alloc_workqueue("memcomp-zstd",
++					      WQ_MEM_RECLAIM |
++					      (memcomp_async_unbound ? WQ_UNBOUND : 0),
++					      max_active);
+ 		if (!software_wq)
+ 			return;
+ 	}
+@@ -5578,7 +5589,8 @@
+ 	smp_store_release(&pool->ready, true);
+ 	pr_info("async compression through %s, %u foreground batches, max_active %u\n",
+ 		tfm ? crypto_tfm_alg_driver_name(crypto_acomp_tfm(tfm)) :
+-		      "zstd workqueue", i, max_active);
++		      (memcomp_async_unbound ? "zstd unbound workqueue" :
++		       "zstd workqueue"), i, max_active);
+ }
+ 
+ static void memcomp_destroy_comp_ctxs(void)
