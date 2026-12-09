@@ -1,0 +1,44 @@
+diff --git a/mm/memcomp.c b/mm/memcomp.c
+--- a/mm/memcomp.c
++++ b/mm/memcomp.c
+@@ -319,8 +319,11 @@
+ struct memcomp_async_req {
+ 	struct acomp_req *req;
+ 	struct memcomp_async *async;
+-	struct scatterlist src;
+-	struct scatterlist dst;
++	union {
++		struct scatterlist src;
++		struct page *software_page;
++	};
++	struct scatterlist dst;
+ 	void *buf;
+ 	/* The folio whose page this is, at its offset from its first. */
+ 	struct folio *folio;
+@@ -5223,10 +5226,13 @@
+ 			continue;
+ 		}
+ 
+-		sg_init_table(&r->src, 1);
+-		sg_set_page(&r->src, folio_page(folio, i), PAGE_SIZE, 0);
+-		if (async->software_tfm)
+-			continue;
++		/* Software compression reads a page, not a scatterlist. */
++		if (async->software_tfm) {
++			r->software_page = folio_page(folio, i);
++			continue;
++		}
++		sg_init_table(&r->src, 1);
++		sg_set_page(&r->src, folio_page(folio, i), PAGE_SIZE, 0);
+ 		sg_init_one(&r->dst, r->buf, PAGE_SIZE);
+ 		acomp_request_set_params(r->req, &r->src, &r->dst, PAGE_SIZE,
+ 					 PAGE_SIZE);
+@@ -5274,7 +5280,7 @@
+ 
+ 		if (request->same_filled)
+ 			goto publish;
+-		source = kmap_local_page(sg_page(&request->src));
++		source = kmap_local_page(request->software_page);
+ 		request->len = MEMCOMP_MAX_COMPRESSED_SIZE;
+ #if IS_BUILTIN(CONFIG_CRYPTO_ZSTD)
+ 		request->ret = zstd_encoder_compress(async->software_tfm, source,
