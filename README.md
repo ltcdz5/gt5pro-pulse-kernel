@@ -9,6 +9,7 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 [下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95) ·
 [源码与补丁](source-r95/README.md) ·
 [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp) ·
+[OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md) ·
 [完整验证记录](VERIFY-pulse2-r95.md) ·
 [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
