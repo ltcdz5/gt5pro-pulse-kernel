@@ -23,7 +23,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
 +	struct mc_pipeline_diag *mc_pipeline_diag;
 +#endif
  };
-@@ -1783,7 +1788,77 @@
+@@ -1783,7 +1788,81 @@
  {
  	return !kstrtobool(value, &memcomp_async_proactive);
  }
@@ -41,7 +41,8 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
 +
 +enum mc_pipeline_phase {
 +	MC_PIPE_TLB, MC_PIPE_PREP, MC_PIPE_QUEUE, MC_PIPE_WAIT,
-+	MC_PIPE_STORE, MC_PIPE_PUT, MC_PIPE_PREFIX, MC_PIPE_NR,
++	MC_PIPE_STORE, MC_PIPE_PUT, MC_PIPE_PREFIX,
++	MC_PIPE_EAGER_GET, MC_PIPE_UNUSED_PUT, MC_PIPE_NR,
 +};
 +
 +struct mc_pipeline_diag {
@@ -50,6 +51,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
 +	unsigned long calls[MC_PIPE_NR];
 +	unsigned long batches, batch_pages, prefix_polls, prefix_pages;
 +	unsigned long scan_calls, scan_pages, withheld_peak;
++	unsigned long eager_harvests, eager_fill_pages, eager_get_fail;
 +	u64 total_cpu, total_wall;
 +};
 +
@@ -83,14 +85,16 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
 +			       unsigned long requested, unsigned long reclaimed)
 +{
 +	static const char * const names[MC_PIPE_NR] = {
-+		"tlb", "prepare", "queue", "wait", "store", "put", "prefix"
++		"tlb", "prepare", "queue", "wait", "store", "put", "prefix",
++		"eager_get", "unused_put"
 +	};
 +	unsigned int i;
 +
-+	pr_info("memcomp pipeline pid=%d requested=%lu reclaimed=%lu scans=%lu scan_pages=%lu withheld_peak=%lu batches=%lu batch_pages=%lu prefix_polls=%lu prefix_pages=%lu total_cpu_ns=%llu total_wall_ns=%llu\n",
++	pr_info("memcomp pipeline pid=%d requested=%lu reclaimed=%lu scans=%lu scan_pages=%lu withheld_peak=%lu batches=%lu batch_pages=%lu prefix_polls=%lu prefix_pages=%lu eager_harvests=%lu eager_fill_pages=%lu eager_get_fail=%lu total_cpu_ns=%llu total_wall_ns=%llu\n",
 +		current->pid, requested, reclaimed, p->scan_calls, p->scan_pages,
 +		p->withheld_peak, p->batches, p->batch_pages,
 +		p->prefix_polls, p->prefix_pages,
++		p->eager_harvests, p->eager_fill_pages, p->eager_get_fail,
 +		(unsigned long long)p->total_cpu,
 +		(unsigned long long)p->total_wall);
 +	for (i = 0; i < MC_PIPE_NR; i++)
@@ -102,7 +106,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  
  #define MEMCOMP_EARLY_FREE_PAGES 16
  
-@@ -1883,9 +1958,10 @@
+@@ -1883,9 +1962,10 @@
  	struct reclaim_stat *stat;
  	/* Urgent reclaim pays the synchronous tail to make progress now. */
  	bool urgent;
@@ -116,7 +120,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  
  static void memcomp_deferred_reset_batch(struct memcomp_deferred_batch *batch)
  {
-@@ -2062,9 +2138,14 @@
+@@ -2062,9 +2142,14 @@
  static void memcomp_store_batch(struct memcomp_deferred *d,
  				struct memcomp_deferred_batch *b)
  {
@@ -134,7 +138,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  	list_for_each_entry_safe(folio, next, &b->folios, lru) {
  		unsigned int first = b->submitted ? b->first_req[b->consumed++] :
  						   MEMCOMP_ASYNC_NO_REQ;
-@@ -2073,8 +2154,11 @@
+@@ -2073,8 +2158,11 @@
  		memcomp_store_deferred(d, b->async, folio, first, b->source,
  				       b->target_memcg);
  	}
@@ -148,7 +152,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  	b->nr_pages = 0;
  	b->consumed = 0;
  	b->submitted = false;
-@@ -2083,11 +2167,18 @@
+@@ -2083,11 +2171,18 @@
  static unsigned int memcomp_harvest_ready(struct memcomp_deferred *deferred)
  {
  	struct memcomp_deferred_batch *batch = &deferred->busy;
@@ -172,7 +176,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  	while (ready && !list_empty(&batch->folios)) {
  		struct folio *folio = list_first_entry(&batch->folios, struct folio, lru);
  		unsigned int first = batch->first_req[batch->consumed];
-@@ -2099,8 +2190,11 @@
+@@ -2099,8 +2194,11 @@
  		memcomp_store_deferred(deferred, batch->async, folio, first,
  				       batch->source, batch->target_memcg);
  	}
@@ -186,7 +190,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  
  /*
   * Hand what @d has kept back to the compressor, then store the batch before,
-@@ -2111,13 +2205,17 @@
+@@ -2111,13 +2209,17 @@
  static void memcomp_submit_deferred(struct memcomp_deferred *d, bool allow_async)
  {
  	struct memcomp_deferred_batch *fill = &d->fill;
@@ -211,7 +215,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  	/*
  	 * Whether a batch is worth a worker is known only once its same-filled
  	 * pages are scanned out, since those are stored without a payload: the
-@@ -2125,13 +2223,23 @@
+@@ -2125,13 +2227,23 @@
  	 * the scan here and lets the store do it once.
  	 */
  	if (allow_async && fill->nr_pages >= MEMCOMP_DEFER_MIN_PAGES) {
@@ -242,7 +246,23 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  			memcomp_store_batch(d, busy);
  			list_splice_init(&fill->folios, &busy->folios);
  			busy->nr_pages = fill->nr_pages;
-@@ -2274,11 +2382,13 @@
+@@ -2214,8 +2326,13 @@
+ {
+ 	if (d->fill.nr_pages + nr_pages > MEMCOMP_ASYNC_PAGES)
+ 		memcomp_submit_deferred(d, true);
+-	if (memcomp_async_complete(d->busy.async))
+-		memcomp_store_batch(d, &d->busy);
++	if (memcomp_async_complete(d->busy.async)) {
++		if (d->diag && d->busy.async) {
++			d->diag->eager_harvests++;
++			d->diag->eager_fill_pages += d->fill.nr_pages;
++		}
++		memcomp_store_batch(d, &d->busy);
++	}
+ 	if (d->fill.async || !d->busy.async ||
+ 	    nr_pages > MEMCOMP_ASYNC_PAGES)
+ 		return;
+@@ -2274,11 +2391,13 @@
  #endif
  #ifdef CONFIG_MEMCOMP
  	struct memcomp_deferred local_deferred;
@@ -259,7 +279,53 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  	}
 +	mc_deferred->diag = sc->mc_pipeline_diag;
  	memcomp_deferred_bind(mc_deferred,
-@@ -3061,8 +3171,12 @@
+@@ -2308,7 +2427,8 @@
+ 		bool activate = false;
+ 		bool keep = false;
+ #ifdef CONFIG_MEMCOMP
+-		struct memcomp_reclaim_ctx *memcomp_ctx = NULL;
++		struct memcomp_reclaim_ctx *memcomp_ctx = NULL;
++		struct mc_pipeline_stamp mc_lease_stamp;
+ 		enum memcomp_reclaim_source memcomp_source;
+ 		bool memcomp_reserved = false;
+ 		bool memcomp_stored = false;
+@@ -2591,10 +2711,15 @@
+ 					goto memcomp_fallback_swap;
+ 				}
+ 				memcomp_reserved = true;
+-				memcomp_defer_room(mc_deferred, nr_pages);
+-				memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
+-									      memcomp_source);
+-				if (!memcomp_ctx) {
++				memcomp_defer_room(mc_deferred, nr_pages);
++				mc_lease_stamp = mc_pipeline_start(mc_deferred->diag);
++				memcomp_ctx = memcomp_reclaim_ctx_get(nr_pages,
++									      memcomp_source);
++				mc_pipeline_end(mc_deferred->diag, MC_PIPE_EAGER_GET,
++						mc_lease_stamp);
++				if (!memcomp_ctx) {
++					if (mc_deferred->diag)
++						mc_deferred->diag->eager_get_fail++;
+ 					memcomp_rollback_folio(folio);
+ 					memcomp_reserved = false;
+ 					goto memcomp_fallback_swap;
+@@ -2774,9 +2899,12 @@
+ 
+ 		if (memcomp_reserved && !memcomp_stored &&
+ 		    !folio_mapped(folio)) {
+-			if (memcomp_defer(mc_deferred, folio)) {
+-				memcomp_reclaim_ctx_put(memcomp_ctx);
+-				continue;
++			if (memcomp_defer(mc_deferred, folio)) {
++				mc_lease_stamp = mc_pipeline_start(mc_deferred->diag);
++				memcomp_reclaim_ctx_put(memcomp_ctx);
++				mc_pipeline_end(mc_deferred->diag, MC_PIPE_UNUSED_PUT,
++						mc_lease_stamp);
++				continue;
+ 			}
+ 			/* It may have been unmapped for keeping back. */
+ 			try_to_unmap_flush();
+@@ -3061,8 +3189,12 @@
  	/* 'folio_list' is always empty here */
  #ifdef CONFIG_MEMCOMP
  	if (mc_deferred->persistent) {
@@ -274,7 +340,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  		 * A persistent batch is still only a reservation until its
  		 * payload is published. Once completed plus queued pages cover
  		 * this reclaim request, harvest it here so the outer vmscan loop
-@@ -3103,10 +3217,17 @@
+@@ -3103,10 +3235,17 @@
  	list_splice(&ret_folios, folio_list);
  	count_vm_events(PGACTIVATE, pgactivate);
  
@@ -296,7 +362,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  
  unsigned int reclaim_clean_pages_from_list(struct zone *zone,
  					   struct list_head *folio_list)
-@@ -8700,8 +8821,10 @@
+@@ -8700,8 +8839,10 @@
  	unsigned long nr_reclaimed;
  	unsigned int noreclaim_flag;
  #ifdef CONFIG_MEMCOMP
@@ -309,7 +375,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
  #endif
  	struct scan_control sc = {
  		.nr_to_reclaim = max(nr_pages, SWAP_CLUSTER_MAX),
-@@ -8743,8 +8866,15 @@
+@@ -8743,8 +8884,15 @@
  		memcomp_deferred_init(&mc_deferred);
  		memcomp_deferred_bind(&mc_deferred, MEMCOMP_RECLAIM_PROACTIVE,
  				      memcg, false, true);
@@ -327,7 +393,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
 +	}
  #endif
  
-@@ -8752,4 +8882,7 @@
+@@ -8752,4 +8900,7 @@
  	trace_mm_vmscan_memcg_reclaim_begin(0, sc.gfp_mask);
  	noreclaim_flag = memalloc_noreclaim_save();
  
@@ -335,7 +401,7 @@ diff --git a/mm/vmscan.c b/mm/vmscan.c
 +	mc_total = mc_pipeline_start(sc.mc_pipeline_diag);
 +#endif
  	nr_reclaimed = do_try_to_free_pages(zonelist, &sc);
-@@ -8756,7 +8889,12 @@
+@@ -8756,7 +8907,12 @@
  
  #ifdef CONFIG_MEMCOMP
  	if (mc_proactive) {
