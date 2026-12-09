@@ -1,57 +1,64 @@
 # OKI 6.1.157 设备适配经验
 
-以 OnePlus Nord 5 官方公开源码为基线，适配真我 GT5 Pro（SM8650 / ColorOS 17）的实践记录，供其他同平台 OKI 6.1.157 机型自编内核时参考。
+这里记录我用 OnePlus Nord 5 官方源码适配真我 GT5 Pro 的过程，主要是解决编译后不能开机、厂商模块无法加载等问题。其他 SM8650 机型如果也在做 OKI 6.1.157 内核，可以参考这些经验。
 
-本文只讨论设备适配、构建及厂商模块兼容，**不要求移植 Memcomp，也不是跨机型刷写指南**。不同机型、固件的配置、KABI、证书与模块依赖可能不同，应以目标设备的原厂数据为准。
+本文只讲设备适配，与 Memcomp 移植无关。不同机型和固件的情况可能不同，不建议直接套用全部修改，更不要跨机型刷入本仓库的内核。
 
-## 1. 源码与构建基线
+## 1. 源码和构建环境
 
-| 项目 | 本机实测环境 |
+| 项目 | 本机情况 |
 | --- | --- |
-| 设备 | Realme GT5 Pro / RMX3888 / RE5C37 |
-| SoC | SM8650 (pineapple) |
-| 系统 | ColorOS 17 / Android 17；后续验证固件 RMX3888_17.0.0.120(CN01) |
+| 机型 | 真我 GT5 Pro（RMX3888 / RE5C37） |
+| 平台 | SM8650 |
+| 系统 | ColorOS 17 / Android 17，后续验证固件为 RMX3888_17.0.0.120(CN01) |
 | 原厂内核 | `6.1.157-android14-11-o-gdb34703cc893` |
-| 公开源码分支 | `oneplus/sm8635_b_16.0.0_nord_5` |
 | 工具链 | Android Clang / LLD 17.0.2（r487747c） |
 
-官方源码：
+使用 Nord 5 的官方源码，分支均为 `oneplus/sm8635_b_16.0.0_nord_5`：
 
-- [OnePlusOSS 内核源码](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635/tree/oneplus/sm8635_b_16.0.0_nord_5)
-- [OnePlusOSS 厂商模块及设备树源码](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8635/tree/oneplus/sm8635_b_16.0.0_nord_5)
+- [内核源码](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635/tree/oneplus/sm8635_b_16.0.0_nord_5)
+- [厂商模块及设备树源码](https://github.com/OnePlusOSS/android_kernel_modules_and_devicetree_oneplus_sm8635/tree/oneplus/sm8635_b_16.0.0_nord_5)
 
-Nord 5 使用 SM8635，但这套 6.1.157 源码可作为 SM8650 设备适配的参考基线；不能假定 Nord 5 的配置、结构体布局或厂商模块与目标机一致。
+虽然 Nord 5 是 SM8635，但这套源码可以作为 GT5 Pro 的构建基线。建议先拿到自己设备的原厂配置（如 /proc/config.gz）、内核版本串、boot、vendor_boot，以及同一固件的 vendor_dlkm、system_dlkm 模块。保留原厂镜像，确保能回退。
 
-先备份目标设备的原厂 boot、vendor_boot，并保留当前固件对应的 vendor_dlkm / system_dlkm 模块、原厂配置及版本串。建议先构建不含额外功能补丁的基线，完成设备适配后再加入其他改动。
+构建时注意厂商源码的目录结构和符号链接，特别是 cpu、storage、synchronize、oplus_resctrl 等相关目录。可以参考[已有源码包的构建说明](source-r45/README.md)，但配置应根据目标机型调整，不必开启其中的 Memcomp。
 
-构建时保留厂商源码目录与内核树引用的符号链接关系。已有源码包使用 Android Clang/LLD 17.0.2，包含最终配置、构建脚本和所需厂商源码（cpu、storage、synchronize、oplus_resctrl 等）。在支持符号链接的 Linux 文件系统中解包。具体目录布局与构建命令可参考 [源码说明](source-r45/README.md)，不要直接照搬其中的 Memcomp 配置。
+另外，[cctv18 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85) 提到了从 Nord 5 厂商源码同步七个 kernel/oplus_cpu/sched/ 相关文件的做法。这是社区提供的构建适配参考，我没有单独验证这一步对 GT5 Pro 是否必不可少。
 
-## 2. 早期黑屏 / Bootloop：优先排查 KABI 与重复导出
+## 2. 编译成功，但开机黑屏或反复重启
 
-参考 [cctv18 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)，先核对两项关键差异。
+我遇到的是 fastboot boot 后一直黑屏，电脑也识别不到 USB 设备，并不是普通的开机动画卡住。参考 PR #85，主要排查了以下两个问题。
 
-### 2.1 重复导出 test_task_ux
+### 2.1 重复导出的 test_task_ux
 
-检查 `block/blk-mq.c` 中的 `EXPORT_SYMBOL_GPL(test_task_ux);` 是否与目标固件的 `vendor_boot` 第一阶段模块（如 `oplus_bsp_task_sched.ko`）重复导出。
+检查 block/blk-mq.c 中的：
 
-PR #85 在一加 12 上通过移除内核侧冲突导出解决对应问题，并对构建后 Image 进行符号校验。其他设备应先确认实际冲突，不应一律删除同名函数或任意导出符号。
+```c
+EXPORT_SYMBOL_GPL(test_task_ux);
+```
 
-### 2.2 task_struct KABI 槽位
+如果内核和 vendor_boot 中的厂商模块（例如 oplus_bsp_task_sched.ko）同时导出这个符号，就可能导致模块加载失败。
 
-Nord 5 的公开树使用 SLIM_SCHED，而 GT5 Pro 原厂配置使用 HMBIRD_SCHED。两者在 `include/linux/sched.h` 的 `struct task_struct` 中对 KABI 预留槽位的使用不同。
+PR #85 的一加 12 适配方案包含移除内核侧的冲突导出，但该 PR 还做了其他修改，不能认为只删这一行就一定能开机。GT5 Pro 上实测也是如此：仅处理这个符号后仍然黑屏。其他机型建议先确认是否存在相同冲突。
 
-Nord 5 原始 SLIM_SCHED 布局：
+### 2.2 task_struct 的 KABI 槽位不一致
 
-| 槽位 | 原始用途 | GT5 Pro 适配方案 |
+这次真正起作用的修改是 include/linux/sched.h 中的 task_struct 布局调整。
+
+简单来说，厂商预编译模块会按原厂内核的数据结构布局访问内存。如果自编内核把某个字段放到了不同的位置，即使模块能够加载，也可能在运行时访问错误的数据。
+
+本次使用的 Nord 5 源码配置为 SLIM_SCHED，而 GT5 Pro 原厂配置为 HMBIRD_SCHED。Nord 5 在启用 SLIM_SCHED 时，会把 dmabuf_info 放在 slot 4；从公开源码布局和本机对照结果看，GT5 Pro 原厂模块很可能需要它位于 slot 2。
+
+启用 SLIM_SCHED 时的布局对比：
+
+| 槽位 | Nord 5 原始布局 | 本机适配后的布局 |
 | --- | --- | --- |
 | 1 | saved_state | saved_state |
 | 2 | sched_prop | dmabuf_info |
 | 3 | scx | sched_prop |
 | 4 | dmabuf_info | scx |
 
-GT5 Pro 原厂预编译模块依赖 slot 2 的 dmabuf_info 布局。仅处理 test_task_ux 冲突仍可能在第一阶段硬挂死。
-
-本机验证的槽位调整：
+参考 PR #85，本机使用的修改如下：
 
 ```c
 ANDROID_KABI_USE(1, unsigned int saved_state);
@@ -65,97 +72,103 @@ ANDROID_KABI_USE(2, struct task_dma_buf_info *dmabuf_info);
 #endif
 ```
 
-这是局部布局示例，不是完整 sched.h 补丁。其他机型应核对自身厂商模块实际依赖的布局，不能仅根据内核版本或 SoC 判断。
+这里只展示相关代码，不是完整补丁。slot 3、4 的用途取决于配置，其他机型也需要核对自己的原厂布局。
 
-### 2.3 本机对照验证（2026-11-23）
+### 2.3 当时的对照实验（2026-11-23）
 
 | 测试 | 结果 |
 | --- | --- |
-| 原厂 boot 直接 RAM 引导 | 正常 |
-| 原厂内核经相同脚本重新打包 | 正常 |
-| 原厂内核补零至自编 Image 尺寸后重新打包 | 正常 |
-| 自编 6.1.157，仅处理 test_task_ux，不调整槽位 | 黑屏、USB 不枚举 |
-| 上一组再删一个导出符号 | 同样黑屏 |
-| 补上 KABI 槽位对齐 | 正常进入系统，boot_completed=1 |
+| 原厂 boot 直接临时引导 | 正常 |
+| 原厂内核用相同脚本重新打包 | 正常 |
+| 原厂内核补零至自编 Image 大小再打包 | 正常 |
+| 自编内核仅处理 test_task_ux | 黑屏、USB 不枚举 |
+| 在上一组基础上再删一个导出符号 | 仍然黑屏 |
+| 补上 KABI 槽位调整 | 正常进入系统，boot_completed=1 |
 
-上述对照将本次黑屏问题定位到内核侧；槽位修复后恢复启动。并不意味着所有黑屏均由此引起，也不意味着所有厂商模块都已兼容。
+这些结果说明，本次问题更可能出在自编内核本身，而不是打包方式或镜像大小。调整 KABI 槽位后确实恢复了启动，不过当时没有直接捕获到具体是哪个模块、哪条指令导致的硬挂死。
 
-详细过程：[本人在 PR #85 的独立复现与真机验证](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7101371967)。
+[我的完整排查过程和实测结果（PR #85 评论）](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7101371967)
 
-## 3. 能开机但 Wi-Fi / 蓝牙 / 移动网络异常
+## 3. 能开机，但 Wi-Fi、蓝牙或网络异常
 
-### 3.1 保持目标设备原厂内核版本串
+除了符号兼容性，还要注意下面两个容易遗漏的地方。
 
-GT5 Pro 原厂 `/system_dlkm/lib/modules/` 目录按 kernel release 组织，加载流程依赖 `uname -r`。
+### 3.1 内核版本串
 
-本机使用：
+GT5 Pro 原厂的 /system_dlkm/lib/modules/ 目录包含内核版本串。早期我给自编内核添加了自定义版本后缀，结果部分模块（如 rfkill、tipc）找不到对应目录，网络功能出现异常。
 
-```text
-6.1.157-android14-11-o-gdb34703cc893
-```
-
-对应构建配置：
+如果继续使用原厂模块和加载方式，建议保留目标设备原厂版本串。本机配置为：
 
 ```text
 CONFIG_LOCALVERSION="-android14-11-o-gdb34703cc893"
 ```
 
-最终以实际生成的 kernel release 为准，留意自动附加的 Git 后缀。其他设备必须替换成自己原厂版本串，不能照抄 GT5 Pro 的值。本机早期实测追加自定义后缀后，rfkill、tipc 等 GKI 模块无法正常定位，网络功能异常。
+最终生成的内核版本应为：
 
-原始记录：[早期 Pulse README 的版本命名及模块加载修复](https://github.com/ltcdz5/gt5pro-pulse-kernel/blob/e70893c6bce532f0f4b9fb69b81bb8c9c85d2f26/README.md)。
+```text
+6.1.157-android14-11-o-gdb34703cc893
+```
 
-### 3.2 OEM 模块签名公钥
+注意构建脚本可能额外添加 Git 后缀，以最终的 kernel release 为准。其他机型应使用自己固件对应的版本，而不是照抄这个值。如果同时调整了模块目录和加载配置，保留原版本串并非唯一办法。
 
-即使版本串、符号和 CRC 均正确，原厂 GKI 模块仍可能因签名信任问题无法加载或被 GKI 保护导出限制。
+[早期问题记录](https://github.com/ltcdz5/gt5pro-pulse-kernel/blob/e70893c6bce532f0f4b9fb69b81bb8c9c85d2f26/README.md)
 
-本机通过在构建中引入原厂模块对应的公开证书，并使 `CONFIG_SYSTEM_TRUSTED_KEYS` 指向证书列表解决该问题。GT5 Pro 的 .120 固件引入了另一张 OEM 公钥，后续构建同时保留旧、新两张公钥。
+### 3.2 原厂模块签名证书
 
-参考 [R45 证书与构建说明](source-r45/README.md#证书) 及其中的 cert_gate.sh。它检查构建输入和 Image 内证书列表；本机两张证书的记录为 2714 字节。该长度不是其他设备的通用标准。
+版本串正确也不代表模块一定能加载。原厂 GKI 模块的签名信任关系，以及 GKI 对受保护导出符号的访问限制，都可能影响模块加载，需要结合日志分别排查。
 
-这里讨论的是公开的模块签名验证证书，不需要 OEM 私钥，也不等于通过原厂 AVB 校验；不要用关闭签名验证或强制加载模块来替代兼容性修复。
+本机适配时将原厂模块对应的公开证书加入内核构建，并通过 CONFIG_SYSTEM_TRUSTED_KEYS 指定证书列表。GT5 Pro 的 .120 固件还涉及另一张 OEM 公钥，因此后续构建同时保留了新旧两张。
 
-## 4. 厂商模块兼容性检查
+可以参考[证书配置及检查脚本说明](source-r45/README.md#证书)。本机使用 cert_gate.sh 检查证书是否进入最终 Image，两张证书对应的列表长度记录为 2714 字节。这只是本机数据，不是其他机型的标准。
 
-仅编译成功或进入桌面不足以证明适配完成。建议逐项核对：
+这里用的是公开的验证证书，不需要厂商私钥，也不是给 boot 做原厂 AVB 签名。不要把关闭签名检查或强制加载模块当成兼容性修复。
 
-| 检查对象 | 检查内容 |
+## 4. 检查厂商模块是否兼容
+
+编译通过、能进入桌面，不代表厂商功能都正常。建议把目标固件的三类模块都纳入检查，而不只是 vendor_dlkm。
+
+| 位置 | 主要检查内容 |
 | --- | --- |
-| vendor_boot | 第一阶段模块所需导出、重复导出、CRC、结构体布局 |
-| vendor_dlkm | 同上，特别是调度、存储与厂商内存管理相关模块 |
-| system_dlkm | 版本目录、GKI 保护导出、签名信任、CRC |
-| 内核构建输出 | 最终 .config、kernel release、vmlinux.symvers、证书及 Image |
+| vendor_boot | 开机早期加载的模块、重复或缺失的符号、KABI 布局 |
+| vendor_dlkm | 厂商调度、存储、内存管理等模块依赖 |
+| system_dlkm | 模块目录、签名信任、GKI 符号访问限制 |
+| 三类模块均需检查 | 所需导出符号、模块间依赖、符号 CRC |
 
-按目标固件提取模块的未定义符号及 `__versions`，与新内核的导出、CRC 和其他提供依赖的模块比较。对于缺失符号，先确定是否为真正缺失、原有缺失或由本次修改新引入。CRC 一致不代表结构体布局、接口语义和功能全部正确。
+可以将模块中的未定义符号和 __versions 与新内核的 vmlinux.symvers、其他提供依赖的模块进行比较。重点看新内核是否丢失了原有接口，或者改变了模块所依赖的符号版本。CRC 一致也不能证明结构体布局和运行行为都正确。
 
-**本机后续记录**：[R91 验证](VERIFY-pulse2-r91.md#闸门) 对 vendor_boot（490）、vendor_dlkm（439）、system_dlkm（60）中的模块分别检查，CRC 失配为 0，既有缺失计数为 28 / 28 / 0，无新增。相对更早的基线仍有 Zstd 升级引入的 10 个 CRC 变化；不能理解成所有导出和所有厂商模块均与原厂完全一致。
+例如，[本机 R91 的检查记录](VERIFY-pulse2-r91.md#闸门) 覆盖 vendor_boot 490 个、vendor_dlkm 439 个、system_dlkm 60 个模块。在该检查口径下，可匹配的符号未发现 CRC 失配；原有缺失计数为 28 / 28 / 0，没有新增。相对更早的基线仍有 Zstd 升级引入的 10 个 CRC 变化。
 
-### 已知限制：HMBIRD 与 SLIM_SCHED
+这些数据只是一次模块兼容性检查的结果，不是所有模块均能加载或所有功能均正常的证明。
 
-在 PR #85 讨论时，公开的相关 6.1.157 源码使用 SLIM_SCHED，GT5 Pro 的 HMBIRD 相关接口并未完整提供。已知缺少部分 HMBIRD / lru_gen 导出，以下三个厂商模块未能加载：
+### 已知限制：部分 HMBIRD 接口缺失
 
-- `oplus_bsp_sched_ext.ko`
-- `oplus_bsp_game_opt.ko`
-- `oplus_bsp_mm_ermreclaimd.ko`
+在 PR #85 讨论时，相关公开的 6.1.157 源码没有完整提供 GT5 Pro 原厂 HMBIRD 所需的接口，部分 HMBIRD 和 lru_gen 导出缺失。本机有三个厂商模块未能加载：
 
-这不妨碍当时的基本启动验证，但可能影响厂商调度、游戏优化与内存管理功能，不应宣称完整保留原厂功能。后续若有对应的官方源码，应重新检查与适配。
+- oplus_bsp_sched_ext.ko
+- oplus_bsp_game_opt.ko
+- oplus_bsp_mm_ermreclaimd.ko
 
-参考：[PR 作者对 ColorOS 17 兼容边界的回复](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7102694035)。
+虽然当时能够正常进入系统，但厂商调度、游戏优化及内存管理功能可能受到影响。能开机不等于完整恢复原厂功能。
 
-## 5. 建议的适配顺序及验收
+[PR 作者关于该问题的回复](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7102694035)
 
-1. 确定目标固件的版本串、原厂配置、模块集合、证书及可用回退镜像。
-2. 使用匹配的公开内核与厂商源码构建最小基线，先处理构建错误、重复导出及 KABI 布局差异。
-3. 核对三个模块来源、符号、CRC、版本串与证书；通过后再打包目标设备自己的 boot。
-4. 如果设备支持且 Bootloader 已解锁，优先以 fastboot boot 做临时引导验证。若失败，先用原厂镜像与相同打包流程作对照，不要连续叠加大量无关补丁。
-5. 进入系统后验证 `sys.boot_completed`、内核版本、模块加载情况、dmesg、Wi-Fi、蓝牙、移动网络实际流量、存储、相机、充电与休眠。通过必要的真机及重启验证后，才开始引入额外内核功能。
+## 5. 推荐的适配顺序
 
-原厂镜像备份和回退能力应始终保留。本仓库现有 boot / AK3 产物只针对已验证的 GT5 Pro 固件，其他机型不要直接刷入。临时引导成功、CRC 闸门通过和短时功能验收都不是长期稳定性保证。
+1. 备份原厂镜像，收集目标固件的配置、版本串、模块和证书。
+2. 先编译一个尽量接近原厂的基线，检查符号冲突、KABI 布局及构建问题。
+3. 核对三类模块的依赖、CRC、版本串和证书，记录已知缺失项。
+4. 如果设备支持临时引导且 Bootloader 已解锁，优先使用 fastboot boot 验证，出现问题时尽量做单变量对照。
+5. 开机后检查 dmesg、模块加载、Wi-Fi、蓝牙、移动网络实际流量、相机、存储、充电和休眠。建议先解决基础兼容问题，再逐步加入其他功能。
 
-## 6. 参考与致谢
+这些是建议的检查项目，不代表本项目已经全部完成专项验证。短时开机测试和离线检查不能替代长期真机测试。
 
-- [cctv18/oppo_oplus_realme_sm8650 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)：6.1.157 构建支持、重复导出修复、KABI 对齐与社区实测。感谢 RamuSriram、fatalcoder524 及相关贡献者。
-- [GT5 Pro 独立实测讨论](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7101371967)：本文早期黑屏排查的原始记录。
-- [源码构建与 OEM 证书说明](source-r45/README.md)、[模块验收记录](VERIFY-pulse2-r91.md)：后续验证参考，本文不绑定具体发布版本。
-- 如需进一步移植 Memcomp，另见 [6.1 移植说明](https://github.com/ltcdz5/memcomp/blob/port/6.1-sm8650/PORTING-6.1.md) 与 [补丁目录](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650/patches/6.1)。
+## 参考与致谢
 
-本文为个人设备适配经验记录，并非官方指南。其他设备未在本项目中验证，具体实现仍需以目标固件为准。
+感谢 RamuSriram、fatalcoder524 及相关贡献者提供的构建适配和 KABI 修复方案。
+
+- [cctv18 PR #85：6.1.157 构建及适配](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)
+- [本人在 GT5 Pro 上的独立复现与验证](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7101371967)
+- [本仓库的源码构建与证书说明](source-r45/README.md)
+- [厂商模块检查记录](VERIFY-pulse2-r91.md)
+
+如果想移植 Memcomp，可以另外参考我的 [6.1 移植说明](https://github.com/ltcdz5/memcomp/blob/port/6.1-sm8650/PORTING-6.1.md) 和[移植补丁](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650/patches/6.1)。
