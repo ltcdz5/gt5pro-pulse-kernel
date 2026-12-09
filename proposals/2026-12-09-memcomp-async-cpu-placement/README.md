@@ -69,3 +69,7 @@ R6 必须先核对对应三个函数与启动变量的实际前像；若不匹�
 ## 扩展补丁集
 
 完整七份独立候选及诊断工具、适配与验收顺序见 [PATCHSET.md](PATCHSET.md)。后续发现见 [FOLLOWUP-AUDIT.md](FOLLOWUP-AUDIT.md) 与 [CPU-ACCOUNTING-AUDIT.md](CPU-ACCOUNTING-AUDIT.md)。不要将编号当作直接叠加的生产补丁顺序。
+
+## 执行模型专项复核
+
+见 [#16](https://github.com/ltcdz5/gt5pro-pulse-kernel/pull/16)：厂商 bound workqueue 的 max_active 是 per-pwq 而非全局 CPU 预算；同核与提前收割的宿主机制检查见 [HOST-MECHANISM-TESTS.md](HOST-MECHANISM-TESTS.md)。0005 增加实际 eager lease、未使用 lease 释放及提前收割机会统计，仍未执行内核编译或手机因果验证。
