@@ -64,3 +64,8 @@ R6 必须先核对对应三个函数与启动变量的实际前像；若不匹�
 源码来源：
 - https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650/patches/6.1
 - https://github.com/ltcdz5/memcomp/blob/port/6.1-sm8650/PORTING-6.1.md
+
+
+## 扩展补丁集
+
+完整七份独立候选及诊断工具、适配与验收顺序见 [PATCHSET.md](PATCHSET.md)。后续发现见 [FOLLOWUP-AUDIT.md](FOLLOWUP-AUDIT.md) 与 [CPU-ACCOUNTING-AUDIT.md](CPU-ACCOUNTING-AUDIT.md)。不要将编号当作直接叠加的生产补丁顺序。
