@@ -1,0 +1,18 @@
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -2094,9 +2094,11 @@
+ 
+ 		if (first >= ready || folio_nr_pages(folio) > ready - first)
+ 			break;
+-		batch->consumed++;
+-		list_del(&folio->lru);
+-		memcomp_store_deferred(deferred, batch->async, folio, first,
++		batch->consumed++;
++		/* nr_pages counts outstanding folios, not the original batch. */
++		batch->nr_pages -= folio_nr_pages(folio);
++		list_del(&folio->lru);
++		memcomp_store_deferred(deferred, batch->async, folio, first,
+ 				       batch->source, batch->target_memcg);
+ 	}
+ 	return deferred->nr_reclaimed - reclaimed;
