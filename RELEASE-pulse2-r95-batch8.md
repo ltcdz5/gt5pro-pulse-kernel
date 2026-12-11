@@ -16,7 +16,7 @@
 ## 本版改动
 
 - 增加逐页同步与同步批量共用的执行路径，不再依赖软件异步池完成批量回收。
-- 批量深度由内核启动参数决定；本版两个 boot 都固定写入 `memcomp.sync_batch_pages=8`。
+- 批量深度由内核启动参数决定；本版两个 boot 使用 `memcomp.sync_batch_pages=8`。
 - 默认 `exec_mode=page`。在 Addon 中手动切换到批量模式后，内核才会使用 8 页批次。
 - 保留 ThinLTO、AutoFDO、CFI、SCS、PGO/BOLT 构建路线和既有厂商兼容修复。
 - 配套 Addon 1.9.3：更新 WebUI，批量模式不再写死 32 页。

@@ -54,7 +54,7 @@ zsmalloc 存储，请求返回时数据已经落盘。direct reclaim 仍保持�
 为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
 - 同步批量只复用一个 reclaim context，不创建后台 worker，也不维护异步池。
-- 批量深度由 `memcomp.sync_batch_pages` 控制；本版发布 boot 固定为 8 页。
+- 批量深度由 `memcomp.sync_batch_pages` 控制；本版发布的 boot 使用 8 页，后续构建可调整。
 - direct reclaim / `MADV_PAGEOUT` 保持逐页同步，避免把高优先级回收拖入批量等待。
 - 软件异步保留兼容入口，但默认关闭，不作为推荐执行方式。
 - 缺页等待使用 `folio_put_wait_locked()`，不再多持引用阻塞回收。
