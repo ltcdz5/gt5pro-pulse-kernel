@@ -28,7 +28,7 @@
 
 - 同步批量路径不申请 workqueue worker、异步池、fill/busy 双缓冲或 `flush_work()` 生命周期保护。
 - 一个批量只持有一个 reclaim context，批次内先 unmap，再统一压缩和 zsmalloc 存储。
-- `memcomp_deferred` 的同步 batch 与异步 fill/busy 改为联合体，`pahole` 实测从 384 B 降到 344 B。
+- `memcomp_deferred` 的同步 batch 与异步 fill/busy 改为联合体，`pahole` 实测每次扫描的结构体由 384 B 缩减至 344 B。
 - 软件异步保留为独立旧路径，默认关闭，不参与推荐执行路径。
 
 ## QEMU 非 AFDO 回归
@@ -71,4 +71,4 @@ QEMU 只证明功能、配置和完整性，不能当作真机性能数据。
 
 - 非 AFDO 版未刷入真机，仅完成 QEMU 功能回归。
 - 8 页批量尚未完成前台帧时间、功耗、温升和长期保活专项。
-- 并发读夹具里慢读率仍未见明显收益。
+- 并发读夹具里慢读率目前尚未观察到稳定的改善或退化。

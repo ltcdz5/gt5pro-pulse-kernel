@@ -28,13 +28,13 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 ## 当前亮点
 
 - **执行路径重构**：默认逐页同步；新增 8 页同步批量，先连续 unmap，再统一压缩和存储，不依赖后台异步 worker。
-- **架构简化**：同步批量不再复用异步池、fill/busy 双缓冲或 `flush_work()` 生命周期；互斥状态改为联合体，每扫描栈占用从 384 B 降到 344 B。
+- **架构简化**：同步批量不再复用异步池、fill/busy 双缓冲或 `flush_work()` 生命周期；互斥状态改为联合体，每次扫描的 `memcomp_deferred` 结构体由 384 B 缩减至 344 B。
 - **软件异步降级**：现有 workqueue 异步路径已基本放弃，默认关闭，仅保留兼容实验入口。
 - **统一集成**：保留 #92 的 zsmalloc 直接写入；#93 两项 kmap 迁移经独立验证没有稳定收益，不采用。
 - **双构建**：ThinLTO 与 ThinLTO + AutoFDO 使用同一功能源码、配置和运行策略，仅保留编译优化差异；非 LTO 只作内部测试基线。
 - **Addon 通用元模块适配**：Addon 1.9.3 起在模块树内生成 `my_stock` 配置，由 NoMount、Hybrid Mount 等支持该分区的元模块统一挂载，不再依赖单一元模块专用命令。
 - **验收**：AutoFDO 版已真机验证 5 GiB 回收与并发读；非 AutoFDO 版完成离线启动、8 页批次和完整性回归。详细证据见 [8 页批量验证](VERIFY-pulse2-r95-batch8.md)。
-- **边界**：8 页批量降低了后台回收 CPU 成本，但 PSI 和慢读率未见明显收益；长期帧时间、功耗和保活仍需验证。
+- **边界**：8 页批量降低了后台回收 CPU 成本；PSI 和慢读率目前尚未观察到稳定的改善或退化；长期帧时间、功耗和保活仍需验证。
 
 详细改动见 [8 页批量说明](RELEASE-pulse2-r95-batch8.md)；稳定基线仍见 [#95 说明](RELEASE-pulse2-r95.md)。
 
@@ -48,14 +48,14 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 内核主动回收控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg。
 逐页同步是默认路径；切换到批量后，一次扫描先 unmap 最多 8 页，再统一压缩和
-zsmalloc 存储，请求返回时数据已经落盘。direct reclaim 仍保持同步。
+zsmalloc 存储，请求返回时，本批压缩数据已完成内存存储。direct reclaim 仍保持同步。
 软件异步不再参与推荐路径，默认关闭，仅用于兼容和后续架构对照。
 
 为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
 - 同步批量只复用一个 reclaim context，不创建后台 worker，也不维护异步池。
 - 批量深度由 `memcomp.sync_batch_pages` 控制；本版发布的 boot 使用 8 页，后续构建可调整。
-- direct reclaim / `MADV_PAGEOUT` 保持逐页同步，避免把高优先级回收拖入批量等待。
+- direct reclaim / `MADV_PAGEOUT` 保持逐页同步，避免延长直接回收路径的处理延迟。
 - 软件异步保留兼容入口，但默认关闭，不作为推荐执行方式。
 - 缺页等待使用 `folio_put_wait_locked()`，不再多持引用阻塞回收。
 - 6.1 kABI 适配使用独立 transport 表，不改 `swap_info_struct`，厂商模块 CRC 不变。
@@ -76,7 +76,7 @@ zsmalloc 存储，请求返回时数据已经落盘。direct reclaim 仍保持�
 | kABI | `swap_info_struct` 新字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
 | Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
 
-完整差异和补丁见 [`source-r95/README.md`](source-r95/README.md)。
+完整差异和补丁见 [`source-r95-batch8/README.md`](source-r95-batch8/README.md)；稳定基线源码见 [`source-r95/README.md`](source-r95/README.md)。
 
 ## 功能概览
 
@@ -144,7 +144,7 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 - 关闭 zram 后，依赖内核 zram API 的厂商模块不会加载。
 - 三个 OPPO 私有模块因公开源码缺少导出无法加载：
   `oplus_bsp_sched_ext`、`oplus_bsp_game_opt`、`oplus_bsp_mm_ermreclaimd`。
-- 8 页批量降低了后台回收线程 CPU 成本，但 PSI 与慢读率未见明显收益，长期帧时间、功耗和保活仍需验证。
+- 8 页批量降低了后台回收线程 CPU 成本；PSI 与慢读率目前尚未观察到稳定的改善或退化；长期帧时间、功耗和保活仍需验证。
 - 软件异步回收已基本放弃，仅保留兼容路径，默认关闭，不建议开启。
 - 多个模块提供同名 `my_stock/etc/extension/*.xml` 时可能发生共存冲突；需要固定来源时，禁用或在元模块中排除另一个同路径模块。
 - AutoFDO profile 沿用既有采样，属于近似匹配；QEMU 和启动验收不能等同于长期真机性能收益。
