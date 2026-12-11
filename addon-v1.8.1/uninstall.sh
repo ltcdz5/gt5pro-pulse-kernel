@@ -24,6 +24,12 @@ if [ -f "$PIDFILE" ]; then
     [ -n "$pid" ] && kill "$pid" 2>/dev/null
 fi
 pkill -f "pulse-reclaim --daemon" 2>/dev/null
+
+if [ -f "$MODDIR/vfs.sh" ]; then
+    . "$MODDIR/vfs.sh"
+    pulse_cleanup_vfs_mount
+fi
+
 rm -rf "$STATE"
 rm -rf "$MODDIR/my_stock"
 
