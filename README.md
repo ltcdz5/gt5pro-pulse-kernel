@@ -7,6 +7,7 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 
 当前发布 **Pulse2 #95**，配套 **Pulse Kernel Addon v1.7.0**。
 [下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95) ·
+[推荐尝试：8 页批量同步实验版](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-batch8) ·
 [源码与补丁](source-r95/README.md) ·
 [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp) ·
 [OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md) ·
@@ -18,9 +19,9 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 > 刷写前备份 `boot`，风险自行承担。
 
 > [!IMPORTANT]
-> **阶段性开发公告（2026-12-09）**
+> **开发状态（2026-12-12）**
 >
-> 目前软件异步压缩的实现还不够完善，现有架构仅供参考。接下来会停更一段时间，重新研究异步压缩的实际收益，并尽量简化实现、减少开销。建议已经安装本内核的用户暂时使用同步 Zstd 或 LZ4。
+> 现有软件异步压缩路径已准备放弃，仅保留兼容和实验入口，默认关闭，不建议开启。默认执行模式是逐页同步；新增的 8 页同步批量路径推荐尝试，主要用于降低后台回收 CPU 成本，不会强制改变默认设置。
 
 ## #95 亮点
 
@@ -161,9 +162,11 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 - 内核基线：[OnePlusOSS SM8635](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635)（GPL-2.0）
 - memcomp 上游：[nakixii/memcomp](https://github.com/nakixii/memcomp)（GPL-2.0）
-- 补丁参考：[cctv18](https://github.com/cctv18/oppo_oplus_realme_sm8650)
-- 致谢：[ferstar](https://github.com/ferstar/kernel_manifest) 的 kernel_manifest 项目提供 PAGEOUT/COLD 修复与 Memcomp 监控数据项参考（GPL-2.0）。
-- 6.1.157 适配参考：[RamuSriram](https://github.com/RamuSriram)、[fatalcoder524](https://github.com/fatalcoder524)，感谢其提供的构建适配及 KABI 兼容性修复方案（[cctv18 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)）。
+- 补丁参考：[cctv18/oppo_oplus_realme_sm8650](https://github.com/cctv18/oppo_oplus_realme_sm8650) 及 [PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85) 的设备适配经验。
+- zsmalloc 直接写入来源：[Sergey Senozhatsky 的 PATCH v9 14/19 "zsmalloc: introduce new object mapping API"](https://lists.openwall.net/linux-kernel/2025/02/27/414)（2025-02-27）。
+- 厂商内存管理策略屏蔽参考：[嘟嘟斯基（helloklf）](https://github.com/helloklf) 的 Scene Swap Controller。
+- Memcomp 监控与 PAGEOUT/COLD 参考：[ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest)（GPL-2.0）。
+- 6.1.157 适配参考：[RamuSriram](https://github.com/RamuSriram)、[fatalcoder524](https://github.com/fatalcoder524) 的构建适配及 KABI 兼容性修复方案（[cctv18 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)）。
 - AK3 模板：[osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3)
 
 原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。

@@ -1,0 +1,27 @@
+<config name="res_release">
+    <item name="trimSwitch" value="true"/>
+    <item name="thermal" value="0"/>
+    <item name="trimNum" value="0"/>
+    <item name="resSwitch" value="true"/>
+</config>
+<config name="gameSceneConfig">
+    <item name="switch" value="true"/>
+    <item name="thermal" value="0"/>
+    <item name="appMinBgCount" value="a-16|32-24|b"/>
+</config>
+<config name="swap">
+    <item name="switch" value="true"/>
+    <item name="thermal" value="0"/>
+    <item name="maxShrinBytes" value="0"/>
+    <item name="maxSwapOutBytes" value="0"/>
+</config>
+<config name="cameraConfig">
+    <item name="releaseAvailMemThreshold" value="0"/>
+    <item name="releaseMinBgCount" value="0"/>
+</config>
+<config name="dynaZramConfig">
+    <item name="switch" value="true"/>
+</config>
+<config name="cMemConfig">
+    <item name="switch" value="true"/>
+</config>
