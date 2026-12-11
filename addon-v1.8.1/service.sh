@@ -10,6 +10,12 @@ ENABLED="$memcomp/proactive_enabled"
 TARGET="$memcomp/proactive_target_pid"
 
 [ "$(getprop ro.product.model)" = RMX3888 ] || exit 0
+
+if [ -f "$MODDIR/vfs.sh" ]; then
+    . "$MODDIR/vfs.sh"
+    pulse_ensure_vfs_mount "$MODDIR" PulseBgRetention
+fi
+
 [ -x "$BIN" ] || exit 0
 [ -f "$CONF" ] || exit 0
 

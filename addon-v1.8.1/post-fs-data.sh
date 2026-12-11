@@ -56,26 +56,8 @@ else
     /system/bin/log -t "$TAG" -p w "memcomp async control is unavailable"
 fi
 
-profiles=/my_stock/etc/extension
-overlay="$MODDIR$profiles"
-mkdir -p "$overlay" || exit 0
-
-prepare_profile() {
-    local name="$1" rules="$2" stage
-
-    rm -f "$overlay/$name" || return 1
-    stage=$(mktemp "$overlay/.${name}.XXXXXX") || return 1
-    if awk -f "$MODDIR/$rules" "$profiles/$name" > "$stage" &&
-        chmod 0644 "$stage" &&
-        mv -f "$stage" "$overlay/$name"; then
-        return 0
-    fi
-
-    /system/bin/log -t "$TAG" -p w "Unable to prepare profile: $name"
-    rm -f "$stage"
-    return 1
-}
-
-prepare_profile sys_memory_nirvana_config.xml nirvana.awk
-prepare_profile sys_osense_memory_config.xml osense.awk
+if [ -f "$MODDIR/vfs.sh" ]; then
+    . "$MODDIR/vfs.sh"
+    pulse_prepare_profiles "$MODDIR" "$TAG"
+fi
 exit 0

@@ -11,7 +11,7 @@ chmod 0755 bin/pulse-reclaim
 
 rm -f Pulse-Kernel-Addon-v1.8.1.zip
 zip -X -r Pulse-Kernel-Addon-v1.8.1.zip \
-  module.prop README.md post-fs-data.sh service.sh customize.sh uninstall.sh \
-  control.sh action.sh nirvana.awk osense.awk \
+  module.prop README.md post-fs-data.sh post-mount.sh service.sh customize.sh \
+  uninstall.sh vfs.sh control.sh action.sh nirvana.awk osense.awk \
   bin/pulse-reclaim config webroot >/dev/null
 sha256sum Pulse-Kernel-Addon-v1.8.1.zip bin/pulse-reclaim-aarch64
