@@ -1,0 +1,44 @@
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -1783,7 +1783,16 @@
+ {
+ 	return !kstrtobool(value, &memcomp_async_proactive);
+ }
+-__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++__setup("memcomp.async_proactive=", memcomp_async_proactive_setup);
++
++/* Experiment: drain when reported plus completed progress covers the target. */
++static bool memcomp_progress_drain __ro_after_init;
++
++static int __init memcomp_progress_drain_setup(char *value)
++{
++	return !kstrtobool(value, &memcomp_progress_drain);
++}
++__setup("memcomp.progress_drain=", memcomp_progress_drain_setup);
+ 
+ #define MEMCOMP_EARLY_FREE_PAGES 16
+ 
+@@ -3068,9 +3077,19 @@
+ 		 * this reclaim request, harvest it here so the outer vmscan loop
+ 		 * sees the real reclaimed count and stops at the target.
+ 		 */
+-		if (mc_deferred->nr_reclaimed +
+-		    mc_deferred->fill.nr_pages +
+-		    mc_deferred->busy.nr_pages >= sc->nr_to_reclaim) {
++		/*
++		 * Keep the original estimated-batch threshold. The optional
++		 * alternative counts only pages already reported or completed,
++		 * never reservations. Use subtraction to avoid overflow.
++		 */
++		if (mc_deferred->nr_reclaimed +
++		    mc_deferred->fill.nr_pages +
++		    mc_deferred->busy.nr_pages >= sc->nr_to_reclaim ||
++		    (memcomp_progress_drain && sc->proactive &&
++		     (sc->nr_reclaimed >= sc->nr_to_reclaim ||
++		      nr_reclaimed >= sc->nr_to_reclaim - sc->nr_reclaimed ||
++		      mc_deferred->nr_reclaimed >= sc->nr_to_reclaim -
++					sc->nr_reclaimed - nr_reclaimed))) {
+ 			memcomp_finish_deferred(mc_deferred);
+ 			mc_deferred->persistent = false;
+ 		}
