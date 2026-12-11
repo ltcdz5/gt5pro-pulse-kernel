@@ -24,6 +24,13 @@
 - 两个完整 boot 的内嵌 kernel 与对应 Image 的 MD5 一致。
 - 两个完整 boot 的 cmdline 都包含 `memcomp.sync_batch_pages=8`。
 
+## 架构简化
+
+- 同步批量路径不申请 workqueue worker、异步池、fill/busy 双缓冲或 `flush_work()` 生命周期保护。
+- 一个批量只持有一个 reclaim context，批次内先 unmap，再统一压缩和 zsmalloc 存储。
+- `memcomp_deferred` 的同步 batch 与异步 fill/busy 改为联合体，`pahole` 实测从 384 B 降到 344 B。
+- 软件异步保留为独立旧路径，默认关闭，不参与推荐执行路径。
+
 ## QEMU 非 AFDO 回归
 
 4 vCPU、40 MiB 工作集、8 MiB 请求，page/batch 各 3 轮：

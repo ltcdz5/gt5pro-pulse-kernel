@@ -1,6 +1,6 @@
 <svg font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-weight="430" viewBox="0 0 340 518" width="100%" role="img" aria-labelledby="title desc" xmlns="http://www.w3.org/2000/svg">
-  <title id="title">Pulse Kernel Memcomp 核心架构（含 R6 实验控制器）</title>
-  <desc id="desc">R6 实验版由 Addon 初始化并协调控制权，内核主动回收控制器按压力、水位、PSI、CPU 和冷后台 memcg 选择及预算发起回收。kswapd、主动回收和 direct reclaim 经过准入与决策层进入共享异步或同步执行，压缩结果验收后发布到 zsmalloc；缺页回读解压并恢复页表。旧内核仍由 Addon daemon 选择目标并通过 memory.reclaim 发起回收。</desc>
+  <title id="title">Pulse Kernel Memcomp 核心架构（同步默认与 8 页批量实验）</title>
+  <desc id="desc">Addon 负责初始化、控制权和厂商配置生成，内核主动回收控制器按压力、水位、PSI、CPU 和冷后台 memcg 选择及预算发起回收。逐页同步是默认执行方式，8 页同步批量推荐尝试，软件异步默认关闭且已基本放弃。压缩结果验收后发布到 zsmalloc，缺页回读解压并恢复页表。</desc>
   <style>
     .bg { fill: #ffffff; }
     .panel { fill: #64748b; fill-opacity: .08; stroke: #94a3b8; }
@@ -39,13 +39,13 @@
   <rect class="bg" x="0" y="0" width="340" height="518" rx="10"/>
 
   <rect class="panel" x="7" y="7" width="326" height="36" rx="6"/>
-  <text class="fg" x="170" y="21" font-size="11" font-weight="600" text-anchor="middle">Pulse Kernel Addon v1.8.1</text>
-  <text class="muted" x="170" y="34" font-size="8.5" text-anchor="middle">初始化 · 启停 · 监控 · 旧内核 daemon 回退</text>
+  <text class="fg" x="170" y="21" font-size="11" font-weight="600" text-anchor="middle">Pulse Kernel Addon v1.9.3</text>
+  <text class="muted" x="170" y="34" font-size="8.5" text-anchor="middle">初始化 · 启停 · 监控 · 元模块 my_stock 配置</text>
 
   <path class="flow-feedback" d="M170 43 V52"/>
 
   <rect class="blue-panel" x="7" y="52" width="326" height="60" rx="6"/>
-  <text class="fg" x="170" y="67" font-size="11" font-weight="600" text-anchor="middle">内核主动回收控制器 · R6 实验</text>
+  <text class="fg" x="170" y="67" font-size="11" font-weight="600" text-anchor="middle">内核主动回收控制器 · R6 基线</text>
   <text class="muted" x="170" y="81" font-size="9" text-anchor="middle">压力事件 / 5 秒兜底 · 水位 · PSI / CPU 闸门</text>
   <text class="muted" x="170" y="95" font-size="9" text-anchor="middle">冷后台 memcg · 回收预算 · oom_score_adj 保护</text>
   <text class="subtle" x="170" y="106" font-size="7.5" text-anchor="middle">kernel / addon 控制权互斥</text>
@@ -71,23 +71,24 @@
   <text class="fg" x="170" y="116" font-size="11" font-weight="600" text-anchor="middle">准入与决策层</text>
   <text class="muted" x="170" y="132" font-size="8.5" text-anchor="middle">页面资格 · 冷热与来源判定 · 预算门控 · direct 回退</text>
 
-  <path class="flow-accent" d="M170 146 V150 H114 V156 M170 150 H281 V156" stroke-width="1.5"/>
+  <path class="flow-accent" d="M170 146 V150 H59 V156 M170 150 V156 M170 150 H281 V156" stroke-width="1.5"/>
 
-  <rect class="accent-panel" x="7" y="156" width="215" height="78" rx="6"/>
-  <text class="fg" x="114" y="174" font-size="11.5" font-weight="600" text-anchor="middle">共享混合异步执行</text>
-  <rect class="accent-chip" x="17" y="183" width="90" height="22" rx="4"/>
-  <rect class="accent-chip" x="122" y="183" width="90" height="22" rx="4"/>
-  <text class="fg" x="62" y="198" text-anchor="middle" font-size="9.5">Fill · 扫描</text>
-  <text class="fg" x="167" y="198" text-anchor="middle" font-size="9.5">Busy · 压缩</text>
-  <path class="flow-accent" d="M109 190 H120 M116 187 L120 190 L116 193 M120 199 H109 M113 196 L109 199 L113 202"/>
-  <text class="muted" x="114" y="219" text-anchor="middle" font-size="9">持久批次 · 目标收割 · 异步回退</text>
+  <rect class="accent-panel" x="7" y="156" width="104" height="78" rx="6"/>
+  <text class="fg" x="59" y="176" text-anchor="middle" font-size="10.5" font-weight="600">逐页同步</text>
+  <text class="muted" x="59" y="194" text-anchor="middle" font-size="9">默认路径</text>
+  <text class="muted" x="59" y="211" text-anchor="middle" font-size="8.5">每页压缩 · 立即存储</text>
 
-  <rect class="amber-panel" x="229" y="156" width="104" height="78" rx="6"/>
-  <text class="fg" x="281" y="175" text-anchor="middle" font-size="11">同步执行</text>
-  <text class="muted" x="281" y="194" text-anchor="middle" font-size="9.5">直接回收保障</text>
-  <text class="muted" x="281" y="211" text-anchor="middle" font-size="9.5">池耗尽时回退</text>
+  <rect class="amber-panel" x="118" y="156" width="104" height="78" rx="6"/>
+  <text class="fg" x="170" y="176" text-anchor="middle" font-size="10.5" font-weight="600">8 页同步批量</text>
+  <text class="muted" x="170" y="194" text-anchor="middle" font-size="9">推荐尝试</text>
+  <text class="muted" x="170" y="211" text-anchor="middle" font-size="8.5">先 unmap · 再统一 store</text>
 
-  <path class="flow" d="M114 234 V242 H170 V250 M281 234 V242 H170 V250"/>
+  <rect class="panel" x="229" y="156" width="104" height="78" rx="6"/>
+  <text class="fg" x="281" y="176" text-anchor="middle" font-size="10.5" font-weight="600">软件异步</text>
+  <text class="muted" x="281" y="194" text-anchor="middle" font-size="9">基本放弃</text>
+  <text class="muted" x="281" y="211" text-anchor="middle" font-size="8.5">默认关闭 · 仅实验</text>
+
+  <path class="flow" d="M59 234 V242 H170 V250 M170 234 V250 M281 234 V242 H170 V250"/>
 
   <rect class="panel-soft" x="7" y="250" width="326" height="46" rx="6"/>
   <text class="fg" x="170" y="266" font-size="11" font-weight="600" text-anchor="middle">压缩结果验收</text>

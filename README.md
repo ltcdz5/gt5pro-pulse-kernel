@@ -5,13 +5,15 @@
 
 English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前发布 **Pulse2 #95**，配套 **Pulse Kernel Addon v1.7.0**。
-[下载与验证](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95) ·
-[推荐尝试：8 页批量同步实验版](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-batch8) ·
-[源码与补丁](source-r95/README.md) ·
+当前推荐尝试 **Pulse2 #95 8 页批量同步实验版**，配套 **Pulse Kernel Addon v1.9.3**；
+**Pulse2 #95** 继续作为稳定测试基线。
+[下载 8 页批量实验版](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-batch8) ·
+[稳定基线 #95](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95) ·
+[8 页批量源码输入](source-r95-batch8/README.md) ·
+[稳定基线源码](source-r95/README.md) ·
 [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp) ·
 [OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md) ·
-[完整验证记录](VERIFY-pulse2-r95.md) ·
+[8 页批量验证](VERIFY-pulse2-r95-batch8.md) ·
 [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
 > 测试内核，仅在真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17
@@ -21,37 +23,40 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 > [!IMPORTANT]
 > **开发状态（2026-12-12）**
 >
-> 现有软件异步压缩路径已准备放弃，仅保留兼容和实验入口，默认关闭，不建议开启。默认执行模式是逐页同步；新增的 8 页同步批量路径推荐尝试，主要用于降低后台回收 CPU 成本，不会强制改变默认设置。
+> 默认执行模式是逐页同步。8 页同步批量路径推荐尝试，主要用于降低后台回收 CPU 成本。软件异步回收已基本放弃，仅保留兼容入口，默认关闭，不建议开启。
 
-## #95 亮点
+## 当前亮点
 
-- **统一集成**：以 #91 已验证的 Memcomp、异步回收和主动回收为功能基线，保留 #92 的 zsmalloc 直接写入；#93 两项 kmap 迁移经独立验证没有稳定收益，本版不采用。
+- **执行路径重构**：默认逐页同步；新增 8 页同步批量，先连续 unmap，再统一压缩和存储，不依赖后台异步 worker。
+- **架构简化**：同步批量不再复用异步池、fill/busy 双缓冲或 `flush_work()` 生命周期；互斥状态改为联合体，每扫描栈占用从 384 B 降到 344 B。
+- **软件异步降级**：现有 workqueue 异步路径已基本放弃，默认关闭，仅保留兼容实验入口。
+- **统一集成**：保留 #92 的 zsmalloc 直接写入；#93 两项 kmap 迁移经独立验证没有稳定收益，不采用。
 - **双构建**：ThinLTO 与 ThinLTO + AutoFDO 使用同一功能源码、配置和运行策略，仅保留编译优化差异；非 LTO 只作内部测试基线。
-- **主动回收复用异步执行**：`memory.reclaim` 可在 `async_proactive=1` 时复用持久 fill/busy 双缓冲；目标收割限制回收预算，停用后立即回到同步路径。
-- **Addon 联动**：Pulse Kernel Addon v1.7.0 保留主动回收策略，`memory.reclaim` 自动受益；Scene 继续显示 Memcomp 数据。
-- **验收**：两版均通过 kABI/厂商 CRC/双 OEM 公钥和离线启动数据校验；AutoFDO 已写入真机 `boot_a` 并启动。详细证据见 [#95 验证](VERIFY-pulse2-r95.md)。
-- **边界**：AutoFDO profile 来自 #93 真机采样，包含已撤回的 kmap，属于近似匹配；本版本不宣称新增真机性能收益。
+- **Addon 通用元模块适配**：Addon 1.9.3 起在模块树内生成 `my_stock` 配置，由 NoMount、Hybrid Mount 等支持该分区的元模块统一挂载，不再依赖单一元模块专用命令。
+- **验收**：AutoFDO 版已真机验证 5 GiB 回收与并发读；非 AutoFDO 版完成离线启动、8 页批次和完整性回归。详细证据见 [8 页批量验证](VERIFY-pulse2-r95-batch8.md)。
+- **边界**：8 页批量降低了后台回收 CPU 成本，但 PSI 和慢读率未见明显收益；长期帧时间、功耗和保活仍需验证。
 
-详细改动见 [#95 说明](RELEASE-pulse2-r95.md)。
+详细改动见 [8 页批量说明](RELEASE-pulse2-r95-batch8.md)；稳定基线仍见 [#95 说明](RELEASE-pulse2-r95.md)。
 
 ## 架构与 6.1 深度适配
 
 <img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
-这张图以 #95 的压缩执行架构为基础，并补充 [R6 原生主动回收实验版](RELEASE-pulse2-r95-proactive-r6.md) 的控制层。
-R6 内核控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg，保留 5 秒兜底轮询；
-Addon v1.8.1 仍负责开机初始化、启停、参数恢复和监控，并与内核协调互斥控制权。
-推荐基线 #95 + Addon v1.7.0 仍由用户态 daemon 选择 cgroup，经 `memory.reclaim` 发起主动回收。
+这张图对应当前 8 页批量实验版。控制层保留内核主动回收控制器，执行层默认逐页同步，
+可选 8 页同步批量；软件异步作为已基本放弃的兼容路径保留。Addon 1.9.3 负责初始化、启停、
+参数恢复、监控和 `my_stock` 厂商配置生成，并由支持该分区的元模块挂载。
 
-两种控制方式均复用既有回收执行路径：kswapd 与主动回收在允许时进入共享 fill/busy
-持久批次和 Zstd worker；direct reclaim 保持同步，异步池耗尽或失败时回退同步存储。
-目标收割、预算约束及压缩结果验收保持原有语义。R6 尚未脱离 Addon 的开机初始化，也不替代 #95 推荐基线。
+内核主动回收控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg。
+逐页同步是默认路径；切换到批量后，一次扫描先 unmap 最多 8 页，再统一压缩和
+zsmalloc 存储，请求返回时数据已经落盘。direct reclaim 仍保持同步。
+软件异步不再参与推荐路径，默认关闭，仅用于兼容和后续架构对照。
 
 为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
-- 持久批次跨 `shrink_folio_list()` 保留，减少批次空转和重复提交。
-- 提交前提前归还 + 部分收割，缩短 folio 持有时间，避免回收方等整批结束。
-- `kswapd` 可异步，direct reclaim / `MADV_PAGEOUT` 保持同步；软件 worker 绑定发起压缩的 CPU。
+- 同步批量只复用一个 reclaim context，不创建后台 worker，也不维护异步池。
+- 批量深度由 `memcomp.sync_batch_pages` 控制；本版发布 boot 固定为 8 页。
+- direct reclaim / `MADV_PAGEOUT` 保持逐页同步，避免把高优先级回收拖入批量等待。
+- 软件异步保留兼容入口，但默认关闭，不作为推荐执行方式。
 - 缺页等待使用 `folio_put_wait_locked()`，不再多持引用阻塞回收。
 - 6.1 kABI 适配使用独立 transport 表，不改 `swap_info_struct`，厂商模块 CRC 不变。
 
@@ -64,10 +69,10 @@ Addon v1.8.1 仍负责开机初始化、启停、参数恢复和监控，并与�
 | 项目 | 上游 | 本移植 |
 |---|---|---|
 | 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8635 Nord 5 基线） |
-| 异步后端 | `crypto_acomp` | `acomp`，无 Zstd acomp 时回退到 workqueue 软件池 |
-| 异步来源 | 不区分回收来源 | kswapd 与 `memory.reclaim`（`async_proactive=1`）可异步；direct reclaim / `MADV_PAGEOUT` 同步 |
-| 尾批 | 统一提交 | 无重叠机会的尾批直接同步存储 |
-| worker | 无软件 worker | 绑定发起压缩的 CPU |
+| 执行后端 | `crypto_acomp`，压缩器可提供同步和异步实现 | `acomp`；另有默认关闭的 workqueue 软件异步兼容入口 |
+| 执行模式 | 同步路径，以及异步压缩器可用时的前台批量异步 | 默认逐页同步；可选 8 页同步批量；软件异步已基本放弃 |
+| 批量方式 | 前台异步 batch 最多 32 页 | 同步 batch 使用 8 页，一次 unmap 后统一压缩和存储 |
+| worker | 由 `crypto_acomp` 驱动，不使用软件 workqueue worker | 旧软件 workqueue 异步保留兼容入口，默认关闭 |
 | kABI | `swap_info_struct` 新字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
 | Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
 
@@ -75,7 +80,7 @@ Addon v1.8.1 仍负责开机初始化、启停、参数恢复和监控，并与�
 
 ## 功能概览
 
-- **内存**：memcomp 默认 Zstd 混合异步；MGLRU 开启；zram / zswap 关闭；主动回收异步由 Addon 控制。
+- **内存**：memcomp 默认 Zstd 逐页同步；8 页批量同步可选；软件异步默认关闭；MGLRU 开启；zram / zswap 关闭。
 - **压缩**：LZ4 1.10.0（含 ARM64 ASM 解压）、Zstd 1.6.0。
 - **网络**：BBRv3（默认 `cubic`）、TCP Brutal、BetterNet netfilter。
 - **稳定性**：F2FS / UFS / SSG / alarmtimer / PCIe PME / TCP `kfree_rcu` 等修复。
@@ -86,13 +91,13 @@ Addon v1.8.1 仍负责开机初始化、启停、参数恢复和监控，并与�
 
 ### AK3（推荐）
 
-在支持 AnyKernel3 的工具中选择 `Pulse2-AK3-RMX3888-17.0.0.120-95-afdo.zip`（手机优先试用）或 `Pulse2-AK3-RMX3888-17.0.0.120-95-thinlto.zip`（保守 ThinLTO）。两者只差编译优化。
+推荐尝试 `Pulse2-AK3-RMX3888-17.0.0.120-95-batch8-afdo.zip`（AutoFDO）或 `Pulse2-AK3-RMX3888-17.0.0.120-95-batch8-nonafdo.zip`（ThinLTO 对照）。两者只差编译优化；boot cmdline 均固定 `memcomp.sync_batch_pages=8`。稳定基线仍可下载 `#95` 的 AK3。
 
 - 支持当前 `_a` 或 `_b` 槽；OTA 待切槽、快照合并或目标槽不明确时安装器会退出；
 - 只写目标槽（`boot_a` 或 `boot_b`），写完回读校验；
 - 要求 Oplus 平台、Android 17，且目标 `boot` 内嵌内核不低于 Linux `6.1.157`；
 - 当前 `boot` 的 SHA-256 只作提示，不再因原厂或历史版本白名单不匹配而拒绝；包内镜像仍做强校验；
-- 支持 Kernel Flasher 和 Recovery（Recovery 仅脚本级验证，尚未实机刷写）；重复安装 #95 会直接退出。
+- 支持 Kernel Flasher 和 Recovery（Recovery 仅脚本级验证，尚未实机刷写）；重复安装同一镜像会直接退出。
 
 <details>
 <summary>手动 dd</summary>
@@ -100,34 +105,35 @@ Addon v1.8.1 仍负责开机初始化、启停、参数恢复和监控，并与�
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
 test -n "$slot" || exit 1
-adb push boot-pulse2-r95-afdo-full.img /data/local/tmp/ || exit 1
-adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r95-afdo-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
+adb push boot-pulse2-r95-batch8-afdo-full.img /data/local/tmp/ || exit 1
+adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r95-batch8-afdo-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
 adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 ```
 
 回读 SHA-256 应为
-`ef6b237ce84e7c106368a4cbdf64879d295fb01a278d8501640c0397691c9ab0`。
+`bd2b175faf55366c510b029ff4ebf0e894c7bcda1b0c307d0267e80c3b127b4b`。
 手动写入前先备份当前 boot。本机 bootloader 拒绝 `fastboot flash boot_*`。
 
 </details>
 
 ### 附加模块
 
-启用元模块后刷 `Pulse-Kernel-Addon-v1.7.0.zip`。它合并内存管理屏蔽和主动回收：
+启用支持 ColorOS `my_stock` 的元模块后刷 `Pulse-Kernel-Addon-v1.9.3.zip`。它合并内存管理屏蔽和主动回收：
 
 - 覆盖 OSense / Nirvana 两份内存配置，保留厂商交换、相机丢页缓存和后台排名；
-- 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；内核支持时自动复用 Memcomp 异步批次，停用或旧内核自动回到同步；
+- 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；默认逐页同步，可手动切到 8 页同步批量；
 - Scene 已适配 Memcomp 数据显示；
-- 单页 WebUI 除内存、Memcomp 和屏蔽状态外，还显示主动回收状态、预算和回收统计；
+- 单页 WebUI 显示内存、Memcomp、屏蔽状态、主动回收状态、PSI 趋势、回收统计和日志复制；
+- 从 1.9.3 起在模块树内生成 `my_stock` 配置，由元模块统一挂载，不再调用单一元模块专用命令；
 - 安装时停用旧的 `pulse_bg_retention` 和 `pulse_active_reclaim`，保留回退目录。
 
 附加模块除数据显示外，还提供主动回收控制，并屏蔽部分 ColorOS 内存管理策略。
 
-**元模块兼容性：** 当前仅在 NoMount 下测试通过；其他元模块需要自行验证。
+**元模块兼容性：** NoMount、Hybrid Mount 6.2.6 默认 OverlayFS 已完成真机验证；NoMount-Suite、ZeroMount 依据上游源码默认处理 `my_stock`；Magic Mount-rs 的 `Tools-cx-app` 版本需要配置 `extra_mount=my_stock`。同名 XML 可能与其他模块冲突。
 
-源码与说明见 [`addon-v1.7.0/README.md`](addon-v1.7.0/README.md)，
-验证记录见 [`VERIFY-addon-v1.7.0.md`](VERIFY-addon-v1.7.0.md)。
-模块 ZIP SHA-256：`fbe62a40b4e33a43a5bb9e53cd29d2a71cc8547d2d9e5bce9febeb0ccf154028`。
+源码与说明见 [`addon-v1.9.3/README.md`](addon-v1.9.3/README.md)，
+验证记录见 [`VERIFY-addon-v1.9.3.md`](VERIFY-addon-v1.9.3.md)。
+模块 ZIP SHA-256：`78ca9891f0c702263310d015332a7268768c256288436363a12fcd76f7149185`。
 
 主动回收是实验功能，尚未完成长期稳定性、保活、功耗和帧时间专项。
 
@@ -138,15 +144,16 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 - 关闭 zram 后，依赖内核 zram API 的厂商模块不会加载。
 - 三个 OPPO 私有模块因公开源码缺少导出无法加载：
   `oplus_bsp_sched_ext`、`oplus_bsp_game_opt`、`oplus_bsp_mm_ermreclaimd`。
-- 软件异步与同步压缩的 CPU 预算独立，极端负载下可能叠加。
-- `memory.reclaim` 异步批次共享全局异步池；并发很高时可能出现 `pool_empty`，此时自动回退同步，不保证所有请求都走异步。
-- `async_proactive` 是运行时状态，重启后由 Addon 根据主动回收配置恢复，不能替代 Addon 的持久化配置。
-- AutoFDO profile 采样树包含已撤回的 #93 kmap，且未重新采样；两版都不把 QEMU 或启动验收描述为长期真机性能收益。
+- 8 页批量降低了后台回收线程 CPU 成本，但 PSI 与慢读率未见明显收益，长期帧时间、功耗和保活仍需验证。
+- 软件异步回收已基本放弃，仅保留兼容路径，默认关闭，不建议开启。
+- 多个模块提供同名 `my_stock/etc/extension/*.xml` 时可能发生共存冲突；需要固定来源时，禁用或在元模块中排除另一个同路径模块。
+- AutoFDO profile 沿用既有采样，属于近似匹配；QEMU 和启动验收不能等同于长期真机性能收益。
 
 ## 版本历史
 
 | 版本 | 关键变化 |
 |---|---|
+| `#95 batch8` | 8 页同步批量实验；默认逐页同步；软件异步降为已基本放弃的兼容路径；Addon 1.9.3 通用元模块适配 |
 | `#95` | 统一 #92 直写；ThinLTO 与 ThinLTO + AutoFDO 双构建；#93 kmap 不采用 |
 | `#91` | `memory.reclaim` 复用 Memcomp 异步执行；持久双缓冲、目标收割；Addon v1.7.0 联动 |
 | `#90` | 持久批次、提前归还、部分收割、紧急异步、缺页引用修复 |
@@ -171,4 +178,4 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
 内核补丁保留所修改文件的原始许可证；字体 Inter、Source Han Sans SC、Noto Sans SC 使用
-**SIL OFL-1.1**，见 `addon-v1.7.0/webroot/OFL-*.txt`。
+**SIL OFL-1.1**，见 `addon-v1.9.3/webroot/OFL-*.txt`。
