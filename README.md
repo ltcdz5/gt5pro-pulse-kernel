@@ -1,9 +1,9 @@
 # Pulse Kernel · 真我 GT5 Pro
 
-真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17）的测试内核与配套模块，核心是
-**memcomp 内存压缩的 Linux 6.1.157 移植**。
+**Pulse Kernel 是面向真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17）的 Android 测试内核，配套 Pulse Kernel Addon 附加模块。**
+内核基于 Linux 6.1.157，包含 memcomp 内存压缩移植、编译优化、网络、存储稳定性和厂商模块兼容改动。
 
-English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
+English: **Pulse Kernel is an Android test kernel for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17), with a companion KernelSU/APatch addon.**
 
 当前推荐尝试 **Pulse2 #95 R2-B no-acomp 8 页同步实验版**，配套 **Pulse Kernel Addon v1.9.3**；
 **Pulse2 #95** 继续作为稳定测试基线。
@@ -25,6 +25,17 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 > **开发状态（2026-12-13）**
 >
 > 默认执行模式是逐页同步。R2-B 已删除软件异步回收和 acomp 直接依赖，8 页同步批量路径可手动切换。R2-B 是尝试替代 #95 Batch8 的实验候选，不是稳定基线。
+
+## 内核特性
+
+- **内核基础**：Linux 6.1.157，目标平台 SM8650 / RMX3888；内核版本串保持 `6.1.157-android14-11-o-gdb34703cc893`，保证 `/system_dlkm` 厂商模块查找一致。
+- **编译路线**：Clang 17.0.2、ThinLTO、AutoFDO 双构建、CFI、SCS、PGO/BOLT；两版只改变 `CONFIG_AUTOFDO_CLANG`。
+- **内存**：memcomp 默认 Zstd 逐页同步，8 页同步批量可手动切换，MGLRU 开启，zram / zswap 关闭。
+- **压缩**：LZ4 1.10.0（含 ARM64 ASM 解压）和 Zstd 1.6.0。
+- **网络**：BBRv3（默认 `cubic`）、TCP Brutal、BetterNet netfilter。
+- **存储与稳定性**：F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等修复。
+- **厂商兼容**：6.1 kABI 使用独立 transport 表，不修改 `swap_info_struct`，厂商模块 CRC 保持一致；内嵌两张 OEM 公钥。
+- **附加模块**：Pulse Kernel Addon 独立提供 ColorOS 内存策略屏蔽、主动回收控制、WebUI 和元模块挂载适配；内核和模块可以分别更新。
 
 ## 当前亮点
 
@@ -77,22 +88,13 @@ R2-B 已删除软件异步执行路径；`exec_mode=async` 不再可用。
 | kABI | `swap_info_struct` 新字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
 | Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
 
-完整差异和补丁见 [`source-r95-batch8/README.md`](source-r95-batch8/README.md)；稳定基线源码见 [`source-r95/README.md`](source-r95/README.md)。
-
-## 功能概览
-
-- **内存**：memcomp 默认 Zstd 逐页同步；8 页批量同步可选；软件异步已删除；MGLRU 开启；zram / zswap 关闭。
-- **压缩**：LZ4 1.10.0（含 ARM64 ASM 解压）、Zstd 1.6.0。
-- **网络**：BBRv3（默认 `cubic`）、TCP Brutal、BetterNet netfilter。
-- **稳定性**：F2FS / UFS / SSG / alarmtimer / PCIe PME / TCP `kfree_rcu` 等修复。
-- **设备兼容**：仅适配并测试通过真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17 `.120`）；
-  其他设备或系统版本需要自测。内核版本串保持 `6.1.157-android14-11-o-gdb34703cc893`，内嵌两张 OEM 公钥。
+完整差异和补丁见 [`source-r2b-noacomp/README.md`](source-r2b-noacomp/README.md)；上一版批量源码见 [`source-r95-batch8/README.md`](source-r95-batch8/README.md)；稳定基线源码见 [`source-r95/README.md`](source-r95/README.md)。
 
 ## 安装
 
 ### AK3（推荐）
 
-推荐尝试 `Pulse2-AK3-RMX3888-17.0.0.120-95-batch8-afdo.zip`（AutoFDO）或 `Pulse2-AK3-RMX3888-17.0.0.120-95-batch8-nonafdo.zip`（ThinLTO 对照）。两者只差编译优化；boot cmdline 均固定 `memcomp.sync_batch_pages=8`。稳定基线仍可下载 `#95` 的 AK3。
+推荐尝试 `Pulse2-AK3-RMX3888-17.0.0.120-95-r2b-noacomp-afdo.zip`（AutoFDO）或 `Pulse2-AK3-RMX3888-17.0.0.120-95-r2b-noacomp-nonafdo.zip`（ThinLTO 对照）。两者只差编译优化；boot cmdline 均固定 `memcomp.sync_batch_pages=8`。稳定基线仍可下载 `#95` 的 AK3。
 
 - 支持当前 `_a` 或 `_b` 槽；OTA 待切槽、快照合并或目标槽不明确时安装器会退出；
 - 只写目标槽（`boot_a` 或 `boot_b`），写完回读校验；
@@ -106,14 +108,14 @@ R2-B 已删除软件异步执行路径；`exec_mode=async` 不再可用。
 ```sh
 slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
 test -n "$slot" || exit 1
-adb push boot-pulse2-r95-batch8-afdo-full.img /data/local/tmp/ || exit 1
-adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r95-batch8-afdo-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
+adb push boot-pulse2-r95-afdo-r2b-noacomp-8p-full.img /data/local/tmp/ || exit 1
+adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-r95-afdo-r2b-noacomp-8p-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
 adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 ```
 
 回读 SHA-256 应为
-`bd2b175faf55366c510b029ff4ebf0e894c7bcda1b0c307d0267e80c3b127b4b`。
-手动写入前先备份当前 boot。本机 bootloader 拒绝 `fastboot flash boot_*`。
+`d06be80d58e7fc6d2d9c1b6c2143055039af56f96547811098fe7cc70d1a7a90`。
+手动写入前先备份当前 boot。fastboot 写入只应针对当前活动槽，避免误写另一槽。
 
 </details>
 
