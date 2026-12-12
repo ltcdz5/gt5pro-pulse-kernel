@@ -1,6 +1,6 @@
 <svg font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-weight="430" viewBox="0 0 348 460" width="100%" role="img" aria-labelledby="title desc" xmlns="http://www.w3.org/2000/svg">
   <title id="title">Pulse Kernel Memcomp 核心架构</title>
-  <desc id="desc">内核主动回收控制器按压力、水位、PSI、CPU 和 memcg 发起回收。执行层默认逐页同步，可选 8 页同步批量。底部虚线表示 ColorOS 用户态内存路径，已被屏蔽。</desc>
+  <desc id="desc">内核主动回收控制器按压力、水位、PSI、CPU 和 memcg 发起回收。执行层默认逐页同步，可选 8 页同步批量。底部虚线表示操作系统内存管理。</desc>
   <style>
     .bg { fill: #ffffff; }
     .panel { fill: #64748b; fill-opacity: .08; stroke: #94a3b8; }
@@ -112,8 +112,8 @@
   <text class="fg" x="166" y="381" font-size="10.5" text-anchor="middle">zsmalloc 压缩池</text>
 
   <rect class="system-panel" x="8" y="410" width="316" height="40" rx="6"/>
-  <text class="muted" x="166" y="435" font-size="10.5" text-anchor="middle">ColorOS 用户态内存路径</text>
+  <text class="muted" x="166" y="435" font-size="10.5" text-anchor="middle">操作系统内存管理</text>
 
-  <path class="flow-system" d="M324 430 H334 V35 H324" stroke-width="1.3" marker-end="url(#arrow-system)"/>
-  <text class="subtle" x="339" y="232" font-size="7.5" text-anchor="middle" transform="rotate(90 339 232)">已屏蔽</text>
+  <path class="flow-system" d="M324 430 H334 V35 H324" stroke-width="1.3"/>
+  <text class="subtle" x="339" y="232" font-size="7.5" text-anchor="middle" transform="rotate(90 339 232)">系统路径</text>
 </svg>
