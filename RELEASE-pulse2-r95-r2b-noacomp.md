@@ -24,6 +24,10 @@
 
 ## 架构与批量说明
 
+<img src="https://raw.githubusercontent.com/ltcdz5/gt5pro-pulse-kernel/pulse2-r95-r2b-noacomp/assets/memcomp-reclaim-architecture-r2b.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
+
+外层虚线框表示操作系统内存管理范围，内核回收是其中一部分。
+
 执行模式、批量回收和 Addon 切换方式沿用上一版说明，不再重复展开：
 
 [Pulse2 #95 8 页批量同步实验版说明](https://github.com/ltcdz5/gt5pro-pulse-kernel/blob/pulse2-r95-batch8/RELEASE-pulse2-r95-batch8.md)

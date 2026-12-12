@@ -52,11 +52,12 @@ English: **Pulse Kernel is an Android test kernel for Realme GT5 Pro (RMX3888 / 
 
 ## 架构与 6.1 深度适配
 
-<img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
+<img src="assets/memcomp-reclaim-architecture-r2b.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
 这张图对应当前 R2-B 8 页实验版。控制层保留内核主动回收控制器，执行层默认逐页同步，
 可选 8 页同步批量；软件异步已删除。Addon 1.9.4 负责初始化、启停、
 参数恢复、监控和 `my_stock` 厂商配置生成，并由支持该分区的元模块挂载。
+外层虚线框表示操作系统内存管理范围，内核回收是其中一部分。
 
 内核主动回收控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg。
 逐页同步是默认路径；切换到批量后，一次扫描先 unmap 最多 8 页，再统一压缩和
