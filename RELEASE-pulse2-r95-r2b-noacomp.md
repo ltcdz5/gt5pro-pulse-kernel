@@ -82,7 +82,7 @@ page 均值 972.79 ms，batch 均值 926.93 ms；batch 回收时间低约 4.7%�
 | `boot-pulse2-r95-afdo-r2b-noacomp-8p-small.img` | AutoFDO 精简 boot，仅供有分区大小限制的工具 |
 | `boot-pulse2-r95-nonafdo-r2b-noacomp-8p-full.img` | ThinLTO 完整 boot 镜像 |
 | `boot-pulse2-r95-nonafdo-r2b-noacomp-8p-small.img` | ThinLTO 精简 boot |
-| `Pulse-Kernel-Addon-v1.9.3.zip` | 配套 KernelSU / APatch 附加模块 |
+| `Pulse-Kernel-Addon-v1.9.4.zip` | 配套 KernelSU / APatch 附加模块，适配 R2-B |
 | `RELEASE-pulse2-r95-r2b-noacomp.md` | 本说明 |
 | `SHA256SUMS` | 全部附件的 SHA-256 |
 

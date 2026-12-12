@@ -1,0 +1,10 @@
+<config name="thermalLevelMemoryReleaseConfig">
+    <item name="thermal_level_42000">1|16-30|2</item>
+    <item name="thermal_level_51000">1|16-30|2</item>
+</config>
+<config name="HIGH_FREE">
+    <item name="ExpectedBgCountMap">1|16-30|2</item>
+</config>
+<config name="MORE_BACKGROUND">
+    <item name="ExpectedBgCountMap">1|16-30|2</item>
+</config>

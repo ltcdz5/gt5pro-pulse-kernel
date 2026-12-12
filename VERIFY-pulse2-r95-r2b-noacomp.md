@@ -60,7 +60,7 @@ QEMU 只证明功能、配置和完整性，不能当作真机性能数据。
 - `uname -v` 为 `#95-afdo-r2b-noacomp SMP PREEMPT Sat Dec 12 21:16:42 CST 2026`。
 - cmdline 包含 `memcomp.sync_batch_pages=8`。
 - cpu0-7 的 scaling min/max 均达到对应 cpuinfo max。
-- Addon 1.9.3：`backend=kernel`、`execution=batch`、`compression=batch`、`owner=kernel`。
+- Addon 1.9.4：`backend=kernel`、`execution=batch`、`compression=batch`、`owner=kernel`。
 
 ### 1 GiB，三对交替，整页校验
 
@@ -79,11 +79,13 @@ page 均值 972.79 ms，batch 均值 926.93 ms；batch 回收时间低约 4.7%�
 
 频率已调整好的条件下，旧 32 页参考轮为 page 199.886 ms、batch 168.119 ms。该轮使用 256 MiB 数据集和首字节校验，本轮使用 1 GiB 和整页校验，不能直接换算成固定退化幅度，只保留为方向参考。
 
-## Addon 1.9.3
+## Addon 1.9.4
 
-- ZIP：`Pulse-Kernel-Addon-v1.9.3.zip`
-- SHA-256：`78ca9891f0c702263310d015332a7268768c256288436363a12fcd76f7149185`
-- 本版不修改 Addon；WebUI 的批量同步选项用于切换 `exec_mode=batch`。
+- ZIP：`Pulse-Kernel-Addon-v1.9.4.zip`
+- SHA-256：`4e6d936f7253b01843fa7c0bac8e382c652b37f3f012a2876bfebdb4818838fd`
+- 1.9.4 适配 R2-B：`async_enabled=unavailable` 时 WebUI 隐藏 async 按钮并显示“后台异步（已移除）”，`control.sh set-mode async` 直接返回不支持。
+- 手机验证：`set-mode async` 输出 `async execution removed in this kernel`，exit 2，配置保持 batch；`set-mode sync` 切到 page；`set-mode batch` 切回 batch。
+- `pulse-reclaim` daemon 不存在；backend=kernel 下没有常驻扫描进程。
 
 ## 未完成验证
 

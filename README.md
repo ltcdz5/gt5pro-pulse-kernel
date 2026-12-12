@@ -5,7 +5,7 @@
 
 English: **Pulse Kernel is an Android test kernel for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17), with a companion KernelSU/APatch addon.**
 
-当前推荐尝试 **Pulse2 #95 R2-B no-acomp 8 页同步实验版**，配套 **Pulse Kernel Addon v1.9.3**；
+当前推荐尝试 **Pulse2 #95 R2-B no-acomp 8 页同步实验版**，配套 **Pulse Kernel Addon v1.9.4**；
 **Pulse2 #95** 继续作为稳定测试基线。
 [下载 R2-B 实验版](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-r2b-noacomp) ·
 [上一版 8 页批量说明](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-batch8) ·
@@ -55,7 +55,7 @@ English: **Pulse Kernel is an Android test kernel for Realme GT5 Pro (RMX3888 / 
 <img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
 这张图对应当前 R2-B 8 页实验版。控制层保留内核主动回收控制器，执行层默认逐页同步，
-可选 8 页同步批量；软件异步已删除。Addon 1.9.3 负责初始化、启停、
+可选 8 页同步批量；软件异步已删除。Addon 1.9.4 负责初始化、启停、
 参数恢复、监控和 `my_stock` 厂商配置生成，并由支持该分区的元模块挂载。
 
 内核主动回收控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg。
@@ -121,7 +121,7 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 ### 附加模块
 
-启用支持 ColorOS `my_stock` 的元模块后刷 `Pulse-Kernel-Addon-v1.9.3.zip`。它合并内存管理屏蔽和主动回收：
+启用支持 ColorOS `my_stock` 的元模块后刷 `Pulse-Kernel-Addon-v1.9.4.zip`。它合并内存管理屏蔽和主动回收：
 
 - 覆盖 OSense / Nirvana 两份内存配置，保留厂商交换、相机丢页缓存和后台排名；
 - 通过 cgroup v2 `memory.reclaim` 小批量回收冷后台工作集；默认逐页同步，可手动切到 8 页同步批量；
@@ -134,8 +134,8 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 **元模块兼容性：** NoMount、Hybrid Mount 6.2.6 默认 OverlayFS 已完成真机验证；NoMount-Suite、ZeroMount 依据上游源码默认处理 `my_stock`；Magic Mount-rs 的 `Tools-cx-app` 版本需要配置 `extra_mount=my_stock`。同名 XML 可能与其他模块冲突。
 
-源码与说明见 [`addon-v1.9.3/README.md`](addon-v1.9.3/README.md)，
-验证记录见 [`VERIFY-addon-v1.9.3.md`](VERIFY-addon-v1.9.3.md)。
+源码与说明见 [`addon-v1.9.4/README.md`](addon-v1.9.4/README.md)，
+验证记录见 [`VERIFY-addon-v1.9.4.md`](VERIFY-addon-v1.9.4.md)。
 模块 ZIP SHA-256：`78ca9891f0c702263310d015332a7268768c256288436363a12fcd76f7149185`。
 
 主动回收是实验功能，尚未完成长期稳定性、保活、功耗和帧时间专项。
@@ -156,7 +156,7 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 | 版本 | 关键变化 |
 |---|---|
-| `#95 r2b-noacomp` | 删除软件异步执行和 acomp 直接依赖；逐页/8 页同步批量；208 B deferred 结构；AFDO/非 AFDO 双构建 |
+| `#95 r2b-noacomp` | 删除软件异步执行和 acomp 直接依赖；逐页/8 页同步批量；208 B deferred 结构；AFDO/非 AFDO 双构建；Addon 1.9.4 适配 async 不可用 |
 | `#95 batch8` | 8 页同步批量实验；默认逐页同步；软件异步降为已基本放弃的兼容路径；Addon 1.9.3 通用元模块适配 |
 | `#95` | 统一 #92 直写；ThinLTO 与 ThinLTO + AutoFDO 双构建；#93 kmap 不采用 |
 | `#91` | `memory.reclaim` 复用 Memcomp 异步执行；持久双缓冲、目标收割；Addon v1.7.0 联动 |
@@ -182,4 +182,4 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 和 [NOTICE](NOTICE)。
 内核补丁保留所修改文件的原始许可证；字体 Inter、Source Han Sans SC、Noto Sans SC 使用
-**SIL OFL-1.1**，见 `addon-v1.9.3/webroot/OFL-*.txt`。
+**SIL OFL-1.1**，见 `addon-v1.9.4/webroot/OFL-*.txt`。
