@@ -5,15 +5,16 @@
 
 English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorOS 17).**
 
-当前推荐尝试 **Pulse2 #95 8 页批量同步实验版**，配套 **Pulse Kernel Addon v1.9.3**；
+当前推荐尝试 **Pulse2 #95 R2-B no-acomp 8 页同步实验版**，配套 **Pulse Kernel Addon v1.9.3**；
 **Pulse2 #95** 继续作为稳定测试基线。
-[下载 8 页批量实验版](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-batch8) ·
+[下载 R2-B 实验版](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-r2b-noacomp) ·
+[上一版 8 页批量说明](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95-batch8) ·
 [稳定基线 #95](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse2-r95) ·
-[8 页批量源码输入](source-r95-batch8/README.md) ·
+[R2-B 源码输入](source-r2b-noacomp/README.md) ·
 [稳定基线源码](source-r95/README.md) ·
 [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp) ·
 [OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md) ·
-[8 页批量验证](VERIFY-pulse2-r95-batch8.md) ·
+[R2-B 验证](VERIFY-pulse2-r95-r2b-noacomp.md) ·
 [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
 > 测试内核，仅在真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17
@@ -21,42 +22,42 @@ English: **memcomp 6.1 kernel port for Realme GT5 Pro (RMX3888 / SM8650 / ColorO
 > 刷写前备份 `boot`，风险自行承担。
 
 > [!IMPORTANT]
-> **开发状态（2026-12-12）**
+> **开发状态（2026-12-13）**
 >
-> 默认执行模式是逐页同步。8 页同步批量路径推荐尝试，主要用于降低后台回收 CPU 成本。软件异步回收已基本放弃，仅保留兼容入口，默认关闭，不建议开启。
+> 默认执行模式是逐页同步。R2-B 已删除软件异步回收和 acomp 直接依赖，8 页同步批量路径可手动切换。R2-B 是尝试替代 #95 Batch8 的实验候选，不是稳定基线。
 
 ## 当前亮点
 
-- **执行路径重构**：默认逐页同步；新增 8 页同步批量，先连续 unmap，再统一压缩和存储，不依赖后台异步 worker。
-- **架构简化**：同步批量不再复用异步池、fill/busy 双缓冲或 `flush_work()` 生命周期；互斥状态改为联合体，每次扫描的 `memcomp_deferred` 结构体由 384 B 缩减至 344 B。
-- **软件异步降级**：现有 workqueue 异步路径已基本放弃，默认关闭，仅保留兼容实验入口。
+- **执行路径重构**：默认逐页同步；8 页同步批量先连续 unmap，再统一压缩和存储，不依赖后台异步 worker。
+- **软件异步删除**：R2-B 删除 workqueue 异步池、异步请求、异步 KUnit 和不可达硬件 acomp 池；`exec_mode=async` 不再可用。
+- **架构简化**：同步 batch 只保留必要的共享 reclaim context，`memcomp_deferred` 缩减至 208 B；异步 fill/busy 状态不再占用扫描栈。
 - **统一集成**：保留 #92 的 zsmalloc 直接写入；#93 两项 kmap 迁移经独立验证没有稳定收益，不采用。
 - **双构建**：ThinLTO 与 ThinLTO + AutoFDO 使用同一功能源码、配置和运行策略，仅保留编译优化差异；非 LTO 只作内部测试基线。
 - **Addon 通用元模块适配**：Addon 1.9.3 起在模块树内生成 `my_stock` 配置，由 NoMount、Hybrid Mount 等支持该分区的元模块统一挂载，不再依赖单一元模块专用命令。
-- **验收**：AutoFDO 版已真机验证 5 GiB 回收与并发读；非 AutoFDO 版完成离线启动、8 页批次和完整性回归。详细证据见 [8 页批量验证](VERIFY-pulse2-r95-batch8.md)。
-- **边界**：8 页批量降低了后台回收 CPU 成本；PSI 和慢读率目前尚未观察到稳定的改善或退化；长期帧时间、功耗和保活仍需验证。
+- **验收**：AutoFDO 版已真机验证 1 GiB page/batch 三对交替，8 页 batch 均值快约 4.7%，完整回读通过；非 AutoFDO 版完成 8 页 QEMU 功能回归。详细证据见 [R2-B 验证](VERIFY-pulse2-r95-r2b-noacomp.md)。
+- **边界**：8 页批量只证明降低后台回收成本，前台帧时间、功耗、温升和长期保活仍需验证；32 页旧参考与当前数据集不同，不能直接换算。
 
-详细改动见 [8 页批量说明](RELEASE-pulse2-r95-batch8.md)；稳定基线仍见 [#95 说明](RELEASE-pulse2-r95.md)。
+详细改动见 [R2-B 说明](RELEASE-pulse2-r95-r2b-noacomp.md)；上一版批量机制见 [8 页批量说明](RELEASE-pulse2-r95-batch8.md)，稳定基线仍见 [#95 说明](RELEASE-pulse2-r95.md)。
 
 ## 架构与 6.1 深度适配
 
 <img src="assets/memcomp-reclaim-architecture.svg" alt="Pulse Kernel memcomp 内存回收执行架构" width="100%">
 
-这张图对应当前 8 页批量实验版。控制层保留内核主动回收控制器，执行层默认逐页同步，
-可选 8 页同步批量；软件异步作为已基本放弃的兼容路径保留。Addon 1.9.3 负责初始化、启停、
+这张图对应当前 R2-B 8 页实验版。控制层保留内核主动回收控制器，执行层默认逐页同步，
+可选 8 页同步批量；软件异步已删除。Addon 1.9.3 负责初始化、启停、
 参数恢复、监控和 `my_stock` 厂商配置生成，并由支持该分区的元模块挂载。
 
 内核主动回收控制器根据压力事件、水位、PSI/CPU 闸门与预算选择冷后台 memcg。
 逐页同步是默认路径；切换到批量后，一次扫描先 unmap 最多 8 页，再统一压缩和
 zsmalloc 存储，请求返回时，本批压缩数据已完成内存存储。direct reclaim 仍保持同步。
-软件异步不再参与推荐路径，默认关闭，仅用于兼容和后续架构对照。
+R2-B 已删除软件异步执行路径；`exec_mode=async` 不再可用。
 
 为了在 6.1 上保持完整语义和可用性能，Pulse 在这些路径上做了针对性适配：
 
 - 同步批量只复用一个 reclaim context，不创建后台 worker，也不维护异步池。
 - 批量深度由 `memcomp.sync_batch_pages` 控制；本版发布的 boot 使用 8 页，后续构建可调整。
 - direct reclaim / `MADV_PAGEOUT` 保持逐页同步，避免延长直接回收路径的处理延迟。
-- 软件异步保留兼容入口，但默认关闭，不作为推荐执行方式。
+- 软件异步路径已删除；逐页和批量都不依赖后台 worker 或异步池。
 - 缺页等待使用 `folio_put_wait_locked()`，不再多持引用阻塞回收。
 - 6.1 kABI 适配使用独立 transport 表，不改 `swap_info_struct`，厂商模块 CRC 不变。
 
@@ -69,10 +70,10 @@ zsmalloc 存储，请求返回时，本批压缩数据已完成内存存储。di
 | 项目 | 上游 | 本移植 |
 |---|---|---|
 | 内核版本 | 6.11 / 6.12 | 6.1.157（OnePlusOSS SM8635 Nord 5 基线） |
-| 执行后端 | `crypto_acomp`，压缩器可提供同步和异步实现 | `acomp`；另有默认关闭的 workqueue 软件异步兼容入口 |
-| 执行模式 | 同步路径，以及异步压缩器可用时的前台批量异步 | 默认逐页同步；可选 8 页同步批量；软件异步已基本放弃 |
+| 执行后端 | `crypto_acomp`，压缩器可提供同步和异步实现 | 6.1 同步路径；R2-B 删除软件 workqueue 异步和不可达 acomp 池 |
+| 执行模式 | 同步路径，以及异步压缩器可用时的前台批量异步 | 默认逐页同步；可选 8 页同步批量；无软件异步模式 |
 | 批量方式 | 前台异步 batch 最多 32 页 | 同步 batch 使用 8 页，一次 unmap 后统一压缩和存储 |
-| worker | 由 `crypto_acomp` 驱动，不使用软件 workqueue worker | 旧软件 workqueue 异步保留兼容入口，默认关闭 |
+| worker | 由 `crypto_acomp` 驱动，不使用软件 workqueue worker | 无软件 worker |
 | kABI | `swap_info_struct` 新字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
 | Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
 
@@ -80,7 +81,7 @@ zsmalloc 存储，请求返回时，本批压缩数据已完成内存存储。di
 
 ## 功能概览
 
-- **内存**：memcomp 默认 Zstd 逐页同步；8 页批量同步可选；软件异步默认关闭；MGLRU 开启；zram / zswap 关闭。
+- **内存**：memcomp 默认 Zstd 逐页同步；8 页批量同步可选；软件异步已删除；MGLRU 开启；zram / zswap 关闭。
 - **压缩**：LZ4 1.10.0（含 ARM64 ASM 解压）、Zstd 1.6.0。
 - **网络**：BBRv3（默认 `cubic`）、TCP Brutal、BetterNet netfilter。
 - **稳定性**：F2FS / UFS / SSG / alarmtimer / PCIe PME / TCP `kfree_rcu` 等修复。
@@ -145,7 +146,7 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 - 三个 OPPO 私有模块因公开源码缺少导出无法加载：
   `oplus_bsp_sched_ext`、`oplus_bsp_game_opt`、`oplus_bsp_mm_ermreclaimd`。
 - 8 页批量降低了后台回收线程 CPU 成本；PSI 与慢读率目前尚未观察到稳定的改善或退化；长期帧时间、功耗和保活仍需验证。
-- 软件异步回收已基本放弃，仅保留兼容路径，默认关闭，不建议开启。
+- 软件异步回收已删除，不提供 async 执行模式。
 - 多个模块提供同名 `my_stock/etc/extension/*.xml` 时可能发生共存冲突；需要固定来源时，禁用或在元模块中排除另一个同路径模块。
 - AutoFDO profile 沿用既有采样，属于近似匹配；QEMU 和启动验收不能等同于长期真机性能收益。
 
@@ -153,6 +154,7 @@ adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
 
 | 版本 | 关键变化 |
 |---|---|
+| `#95 r2b-noacomp` | 删除软件异步执行和 acomp 直接依赖；逐页/8 页同步批量；208 B deferred 结构；AFDO/非 AFDO 双构建 |
 | `#95 batch8` | 8 页同步批量实验；默认逐页同步；软件异步降为已基本放弃的兼容路径；Addon 1.9.3 通用元模块适配 |
 | `#95` | 统一 #92 直写；ThinLTO 与 ThinLTO + AutoFDO 双构建；#93 kmap 不采用 |
 | `#91` | `memory.reclaim` 复用 Memcomp 异步执行；持久双缓冲、目标收割；Addon v1.7.0 联动 |
