@@ -1,45 +1,107 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-label="Pulse Kernel for Realme GT5 Pro">
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="480" viewBox="0 0 1440 480" role="img" aria-label="Pulse Kernel for Realme GT5 Pro">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#07111f"/>
-      <stop offset="0.55" stop-color="#0c1c33"/>
-      <stop offset="1" stop-color="#102a4c"/>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#F8FBFF"/>
+      <stop offset="0.5" stop-color="#EEF7FF"/>
+      <stop offset="1" stop-color="#E9F8FF"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#55a8ff"/>
-      <stop offset="1" stop-color="#83e3c3"/>
+    <linearGradient id="wave" x1="850" y1="0" x2="1290" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2762D6"/>
+      <stop offset="0.5" stop-color="#2697E8"/>
+      <stop offset="1" stop-color="#43C5F4"/>
     </linearGradient>
-    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
-      <feGaussianBlur stdDeviation="18"/>
+    <filter id="panelShadow" x="-20%" y="-30%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="14" stdDeviation="18" flood-color="#234B78" flood-opacity="0.12"/>
+    </filter>
+    <filter id="pillShadow" x="-30%" y="-50%" width="160%" height="200%">
+      <feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#234B78" flood-opacity="0.09"/>
+    </filter>
+    <filter id="softBlur" x="-30%" y="-80%" width="160%" height="260%">
+      <feGaussianBlur stdDeviation="8"/>
     </filter>
   </defs>
-  <rect width="1200" height="320" rx="28" fill="url(#bg)"/>
-  <circle cx="1040" cy="80" r="120" fill="#2f8cff" opacity="0.12" filter="url(#glow)"/>
-  <circle cx="1110" cy="250" r="90" fill="#44d7b6" opacity="0.10" filter="url(#glow)"/>
-  <path d="M0 282 C220 220 355 345 575 270 C790 198 950 310 1200 224 L1200 320 L0 320 Z" fill="#ffffff" opacity="0.035"/>
-  <g opacity="0.7" stroke="#8bc5ff" stroke-width="1.2" fill="none">
-    <path d="M788 45 H1135"/>
-    <path d="M804 264 H1155"/>
+
+  <rect width="1440" height="480" rx="28" fill="url(#canvas)"/>
+  <circle cx="22" cy="4" r="228" fill="#D9E9FF" opacity="0.92"/>
+  <circle cx="1370" cy="470" r="220" fill="#C7E8FF" opacity="0.72"/>
+  <ellipse cx="1210" cy="40" rx="190" ry="104" fill="#DDF1FF" opacity="0.78"/>
+  <path d="M0 390 C210 340 348 438 562 392 C790 342 948 420 1162 380 C1288 356 1374 380 1440 360
+           L1440 480 L0 480 Z" fill="#FFFFFF" opacity="0.34"/>
+
+  <rect x="96" y="62" width="286" height="38" rx="19" fill="#DCEBFF"/>
+  <text x="122" y="87" fill="#174C8C" font-family="Inter,Segoe UI,Arial,sans-serif"
+        font-size="14" font-weight="750" letter-spacing="2.2">ANDROID KERNEL PROJECT</text>
+
+  <text x="96" y="198" fill="#0E1B2C" font-family="Inter,ui-rounded,Segoe UI,Arial,sans-serif"
+        font-size="84" font-weight="800" letter-spacing="-4.4">Pulse Kernel</text>
+  <text x="100" y="247" fill="#45566A" font-family="Inter,Segoe UI,Arial,sans-serif"
+        font-size="27" font-weight="450">Lean memory reclaim for Realme GT5 Pro</text>
+
+  <g transform="translate(98 300)" font-family="Inter,Segoe UI,Arial,sans-serif"
+     font-size="16" font-weight="700">
+    <rect width="112" height="36" rx="18" fill="#DCEBFF" filter="url(#pillShadow)"/>
+    <text x="56" y="24" fill="#174C8C" text-anchor="middle">SM8650</text>
+
+    <rect x="126" width="176" height="36" rx="18" fill="#E5F3FF" filter="url(#pillShadow)"/>
+    <text x="214" y="24" fill="#235F8C" text-anchor="middle">Linux 6.1.157</text>
+
+    <rect x="316" width="162" height="36" rx="18" fill="#D6EEFF" filter="url(#pillShadow)"/>
+    <text x="397" y="24" fill="#0B5B87" text-anchor="middle">Stable 1215</text>
   </g>
-  <text x="72" y="126" fill="#ffffff" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="70" font-weight="800" letter-spacing="-2">Pulse Kernel</text>
-  <text x="75" y="176" fill="#b8cbe2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" font-weight="500">Android Kernel for Realme GT5 Pro</text>
-  <text x="76" y="225" fill="#72aef2" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="19" font-weight="650" letter-spacing="1.3">SM8650 · RMX3888 · COLOROS 17 · LINUX 6.1.157</text>
-  <rect x="72" y="247" width="174" height="8" rx="4" fill="url(#accent)"/>
+
+  <text x="100" y="390" fill="#5A6C80" font-family="Inter,Segoe UI,Arial,sans-serif"
+        font-size="17" font-weight="550" letter-spacing="0.25">Page sync / 8-page batch / Zstd / MGLRU / AutoFDO</text>
+
+  <g filter="url(#panelShadow)">
+    <rect x="790" y="66" width="554" height="348" rx="42" fill="#FFFFFF" fill-opacity="0.94"/>
+  </g>
+
   <g font-family="Inter,Segoe UI,Arial,sans-serif">
-    <g transform="translate(790 76)">
-      <rect width="340" height="52" rx="14" fill="#ffffff" opacity="0.075"/>
-      <rect x="18" y="16" width="20" height="20" rx="6" fill="#55a8ff"/>
-      <text x="54" y="33" fill="#ffffff" font-size="19" font-weight="650">AFDO + ThinLTO builds</text>
-    </g>
-    <g transform="translate(790 142)">
-      <rect width="340" height="52" rx="14" fill="#ffffff" opacity="0.075"/>
-      <rect x="18" y="16" width="20" height="20" rx="6" fill="#83e3c3"/>
-      <text x="54" y="33" fill="#ffffff" font-size="19" font-weight="650">Page + 8-page sync reclaim</text>
-    </g>
-    <g transform="translate(790 208)">
-      <rect width="340" height="52" rx="14" fill="#ffffff" opacity="0.075"/>
-      <rect x="18" y="16" width="20" height="20" rx="6" fill="#b3ccff"/>
-      <text x="54" y="33" fill="#ffffff" font-size="19" font-weight="650">Memcomp · MGLRU · Zstd</text>
+    <text x="836" y="110" fill="#275E9F" font-size="14" font-weight="750" letter-spacing="2.2">MEMCOMP CONTROL</text>
+
+    <g transform="translate(1168 85)">
+      <rect width="140" height="34" rx="17" fill="#E5F4FF"/>
+      <circle cx="20" cy="17" r="5" fill="#1976D2"/>
+      <text x="35" y="22" fill="#0B4F8A" font-size="14" font-weight="700">RELEASE READY</text>
     </g>
   </g>
+
+  <path d="M836 228 C868 228 882 226 908 226 H932 L950 194 L970 266 L990 214 L1011 226
+           H1050 L1071 204 L1092 250 L1118 226 H1290"
+        fill="none" stroke="#2762D6" stroke-opacity="0.15" stroke-width="13"
+        stroke-linecap="round" stroke-linejoin="round" filter="url(#softBlur)"/>
+  <path d="M836 228 C868 228 882 226 908 226 H932 L950 194 L970 266 L990 214 L1011 226
+           H1050 L1071 204 L1092 250 L1118 226 H1290"
+        fill="none" stroke="url(#wave)" stroke-width="3.5"
+        stroke-linecap="round" stroke-linejoin="round"/>
+
+  <g font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" font-weight="700"
+     letter-spacing="1.2" text-anchor="middle">
+    <circle cx="894" cy="226" r="5" fill="#2762D6"/>
+    <text x="894" y="280" fill="#275E9F">PRESSURE</text>
+
+    <circle cx="1011" cy="226" r="5" fill="#2697E8"/>
+    <text x="1011" y="280" fill="#1B6FA8">RECLAIM</text>
+
+    <circle cx="1210" cy="226" r="5" fill="#43C5F4"/>
+    <text x="1210" y="280" fill="#0B668D">STORE</text>
+  </g>
+
+  <path d="M836 316 H1292" stroke="#DDE7F2" stroke-width="1.2"/>
+  <g font-family="JetBrains Mono,SFMono-Regular,Consolas,monospace"
+     font-size="15" font-weight="550" letter-spacing="0.5">
+    <text x="836" y="354" fill="#6D7E91">memcg</text>
+    <text x="906" y="354" fill="#3F5165">→</text>
+    <text x="934" y="354" fill="#6D7E91">controller</text>
+    <text x="1052" y="354" fill="#3F5165">→</text>
+    <text x="1080" y="354" fill="#6D7E91">page / batch</text>
+    <text x="1207" y="354" fill="#3F5165">→</text>
+    <text x="1235" y="354" fill="#6D7E91">zsmalloc</text>
+  </g>
+
+  <circle cx="741" cy="94" r="10" fill="#B9DAFF"/>
+  <circle cx="762" cy="73" r="5" fill="#7DBBFF"/>
+  <circle cx="1310" cy="399" r="7" fill="#A9E4FF"/>
+  <path d="M1380 52 C1350 38 1335 30 1318 14" fill="none" stroke="#78A9E8" stroke-width="4"
+        stroke-linecap="round"/>
 </svg>

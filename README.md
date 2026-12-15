@@ -54,6 +54,21 @@ Pulse Kernel 是为 **真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17）** 维护
 
 本版 `memcomp_deferred` 为 **208 B**，`scan_control` 为 **128 B**；请求返回时，本批压缩数据已完成内存存储。
 
+## Memcomp 6.1 移植
+
+上游 [nakixii/memcomp](https://github.com/nakixii/memcomp) 面向 Linux 6.11 / 6.12。Pulse 的 6.1 移植单独维护在
+[ltcdz5/memcomp `port/6.1-sm8650`](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650)：
+
+| 项目 | 上游 | Pulse Stable 1215 |
+|---|---|---|
+| 内核版本 | 6.11 / 6.12 | 6.1.157 |
+| 执行后端 | `crypto_acomp`，可使用同步或异步实现 | 精简同步路径；软件 workqueue 异步和不可达 acomp 池已移除 |
+| 执行模式 | 同步路径，以及异步压缩器可用时的前台批量异步 | 默认逐页同步；可选 8 页同步批量；无软件异步模式 |
+| 批量方式 | 前台异步 batch 最多 32 页 | 同步 batch 使用 8 页，一次 unmap 后统一压缩和存储 |
+| worker | 由 `crypto_acomp` 驱动，不使用软件 workqueue worker | 无软件 worker |
+| kABI | `swap_info_struct` 增加字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
+| Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
+
 ## 下载
 
 | 文件 | 用途 |
