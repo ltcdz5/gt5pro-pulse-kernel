@@ -32,7 +32,7 @@ Pulse Kernel 是为 **真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17）** 维护
 > 仅面向 `RMX3888 / SM8650 / ColorOS 17 RMX3888_17.0.0.120(CN01)`。
 > 刷写前备份当前 `boot`，不要在未知固件或其他机型上直接使用。
 
-## 为什么是 Pulse
+## 核心能力
 
 | 方向 | Pulse Stable 1215 |
 |---|---|
