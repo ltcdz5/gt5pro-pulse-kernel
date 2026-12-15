@@ -44,7 +44,7 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 
 ### 详细说明
 
-- **Memcomp 执行路径**：软件异步路径已删除；同步批量只使用一个共享回收上下文，不再维护 `fill/busy` 和 `flush_work()`。`memcomp_deferred` 缩减到 208 B。
+- **Memcomp 执行路径**：同步批量只使用一个共享回收上下文，不再维护 `fill/busy` 和 `flush_work()`。`memcomp_deferred` 缩减到 208 B。
 - **原厂兼容**：`scan_control` 恢复 128 B，`android_vendor_data1` 回到偏移 120；补齐 9 个 MGLRU/回收 hook、`isolate_folio` 和 `ufshcd_dealloc_host`，不修改 `swap_info_struct`，保持厂商模块 CRC 一致。
 - **双构建**：AutoFDO 版使用 ThinLTO + AutoFDO，对照版只关闭 `CONFIG_AUTOFDO_CLANG`；两版 `vmlinux.symvers` 完全一致。
 - **Addon**：可切 Zstd/LZ4、逐页/8 页批量、自动/内核/模块控制权，调整水位、PSI/CPU 阈值和冷却时间，并查看 OSense/Nirvana 状态；Scene 已适配 Memcomp 数据。
@@ -60,7 +60,7 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 - **逐页同步**：默认模式，处理最直接，适合日常稳定使用。
 - **8 页同步批量**：一次处理一小批页面，减少重复准备工作；需要在 Addon 中手动切换。
 
-两种模式都不依赖后台异步 worker。请求结束时，本批数据已经完成压缩和存储。
+请求结束时，本批数据已经完成压缩和存储。
 
 ## Memcomp 6.1 与上游的区别
 

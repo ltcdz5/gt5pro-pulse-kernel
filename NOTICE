@@ -12,9 +12,9 @@
 
 ## 字体
 
-`archive/addons/addon-v1.7.0/webroot/` 内字体按 SIL Open Font License 1.1 分发：
+`archive/addons/addon-v1.7.0/webroot/` 内字体按 SIL Open Font License 1.1 分发，社区新增与该归档目录均随附许可证文本：
 
-- `flyme-latin.woff2`：Inter，Copyright © 2020 The Inter Project Authors，见 `OFL-Inter.txt`
+- `flyme-latin.woff2`：Inter，Copyright © 2020 The Inter Project Authors，见 `OFL-Inter.txt`（Inter 的 SIL Open Font License 文本）
 - `flyme-hans.woff2`：Source Han Sans SC VF，Copyright 2014-2021 Adobe，见 `OFL-NotoSansSC.txt`
 - `noto-sans-sc.woff2`：Noto Sans SC Thin，Copyright 2014-2021 Adobe，见 `OFL-NotoSansSC.txt`
 

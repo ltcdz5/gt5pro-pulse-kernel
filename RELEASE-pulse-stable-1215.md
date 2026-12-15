@@ -38,7 +38,7 @@ QEMU 使用 40 MiB 工作集、512 MiB guest：
 
 `scan_control` 为 128 B，`memcomp_deferred` 为 208 B。两版 `vmlinux.symvers` 都是 15,639 行且哈希一致；R2-B 基线原有的 15,610 项导出没有丢失或 CRC 改变。
 
-交付的 boot 默认逐页同步，可在 Addon 中切换到 8 页同步批量；32 页批量仅作 QEMU 回归，不是本版默认或交付上限。软件异步路径已删除，`async_enabled` 返回 `unavailable`，`exec_mode=async` 返回 `EOPNOTSUPP`。
+交付的 boot 默认逐页同步，可在 Addon 中切换到 8 页同步批量；32 页批量仅作 QEMU 回归，不是本版默认或交付上限。
 
 模块静态门禁方面，490 项是本次检查的样本：488 个常规厂商模块加同树 `rfkill.ko`、`libarc4.ko`，缺失 0、CRC 不符 0；它不代表整机所有模块都已逐一验证。
 
