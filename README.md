@@ -16,58 +16,59 @@
 
 ---
 
-## Pulse Kernel
+## 项目简介
 
-Pulse Kernel 是为 **真我 GT5 Pro（RMX3888 / SM8650 / ColorOS 17）** 维护的 Android 内核项目，同时提供：
+Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 
-- 基于 Linux 6.1.157 的可编译内核与 boot/AK3 构建；
-- 精简后的 Memcomp 内存压缩与主动回收执行路径；
-- ThinLTO 与 ThinLTO + AutoFDO 双构建；
-- 与原厂 KMI、回收 hook 和厂商模块布局的兼容补齐；
-- 配套 KernelSU / APatch 控制模块、WebUI 和元模块挂载适配。
+它主要解决三件事：
 
-当前稳定版为 **Pulse Stable 1215**。
+- **内存压缩更直接**：减少后台压缩链路，把需要的工作放回回收请求本身完成。
+- **日常切换更简单**：默认逐页同步，也可以手动切到 8 页批量；不需要额外守护进程。
+- **安装和观察更方便**：配套 Addon 可以切换模式、控制主动回收、查看效果，并处理 ColorOS 内存策略干扰。
+
+当前版本：**Pulse Stable 1215**。
 
 > [!IMPORTANT]
 > 仅面向 `RMX3888 / SM8650 / ColorOS 17 RMX3888_17.0.0.120(CN01)`。
 > 刷写前备份当前 `boot`，不要在未知固件或其他机型上直接使用。
 
-## 核心能力
+## 这套内核有什么
 
-| 方向 | Pulse Stable 1215 |
-|---|---|
-| **内存回收** | Memcomp 默认 Zstd 逐页同步，可选 8 页同步批量；MGLRU 保持开启 |
-| **执行架构** | 移除后台 workqueue 异步池；批量路径在单次扫描内完成 unmap、压缩与存储 |
-| **原厂兼容** | `scan_control` 恢复 128 B，补齐 9 个 MGLRU/回收 hook、`isolate_folio` 和 UFS 兼容导出 |
-| **编译优化** | Clang 17.0.2、ThinLTO、CFI、SCS、PGO/BOLT；AFDO 与 ThinLTO 只差 profile |
-| **设备稳定性** | F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等修复保留 |
-| **配套模块** | 单页 WebUI、主动回收控制、内存压缩统计、ColorOS 策略屏蔽、通用元模块挂载 |
+- **更简洁的压缩路径**：默认逐页同步，也可以切换 8 页同步批量；后台异步池已移除。
+- **照顾厂商兼容**：按原厂布局补齐常用接口，尽量不影响原有厂商模块。
+- **两种编译版本**：AutoFDO 和普通 ThinLTO，功能相同，可按实际体验选择。
+- **配套控制模块**：不只会显示数据，还能切换执行方式、控制主动回收和确认厂商策略屏蔽状态。
+- **保留原有优化**：F2FS、UFS、网络、CFI、SCS、PGO/BOLT 等已有改动继续保留。
 
 ## 架构
 
 <img src="assets/memcomp-reclaim-architecture-pulse-stable-1215.svg" alt="Pulse Kernel Memcomp 回收架构" width="100%">
 
-主动回收控制器依据压力事件、水位和 PSI/CPU 闸门选择冷后台 memcg。执行层保持两条简单路径：
+当系统内存开始紧张时，Pulse 会先选择合适的后台应用，再决定怎么压缩和回收：
 
-- **逐页同步**：默认模式，direct reclaim / `MADV_PAGEOUT` 保持同步处理。
-- **8 页同步批量**：一次扫描先 unmap 最多 8 页，再统一压缩和 zsmalloc 存储；不依赖后台 worker、异步池或 `flush_work()`。
+- **逐页同步**：默认模式，处理最直接，适合日常稳定使用。
+- **8 页同步批量**：一次处理一小批页面，减少重复准备工作；需要在 Addon 中手动切换。
 
-本版 `memcomp_deferred` 为 **208 B**，`scan_control` 为 **128 B**；请求返回时，本批压缩数据已完成内存存储。
+两种模式都不依赖后台异步 worker。请求结束时，本批数据已经完成压缩和存储。
 
-## Memcomp 6.1 移植
+## Memcomp 6.1 与上游的区别
 
-上游 [nakixii/memcomp](https://github.com/nakixii/memcomp) 面向 Linux 6.11 / 6.12。Pulse 的 6.1 移植单独维护在
-[ltcdz5/memcomp `port/6.1-sm8650`](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650)：
+<details>
+<summary>展开查看移植差异</summary>
+
+上游 [nakixii/memcomp](https://github.com/nakixii/memcomp) 面向 Linux 6.11 / 6.12。Pulse 的 6.1 版本单独维护在
+[ltcdz5/memcomp `port/6.1-sm8650`](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650)。
 
 | 项目 | 上游 | Pulse Stable 1215 |
 |---|---|---|
-| 内核版本 | 6.11 / 6.12 | 6.1.157 |
-| 执行后端 | `crypto_acomp`，可使用同步或异步实现 | 精简同步路径；软件 workqueue 异步和不可达 acomp 池已移除 |
-| 执行模式 | 同步路径，以及异步压缩器可用时的前台批量异步 | 默认逐页同步；可选 8 页同步批量；无软件异步模式 |
-| 批量方式 | 前台异步 batch 最多 32 页 | 同步 batch 使用 8 页，一次 unmap 后统一压缩和存储 |
-| worker | 由 `crypto_acomp` 驱动，不使用软件 workqueue worker | 无软件 worker |
-| kABI | `swap_info_struct` 增加字段 | 独立 transport 表，不改结构体，厂商 CRC 不变 |
-| Zstd | 内核自带 1.5.x | 1.6.0，默认负档 |
+| 系统版本 | Linux 6.11 / 6.12 | Linux 6.1.157 |
+| 压缩方式 | 同步或异步压缩器 | 以同步路径为主 |
+| 批量处理 | 前台异步批量，最多 32 页 | 可选 8 页同步批量 |
+| 后台任务 | 由压缩后端驱动 | 不依赖后台软件 worker |
+| 厂商兼容 | 修改 `swap_info_struct` 增加字段 | 使用独立映射表，不改原厂结构体 |
+| Zstd | 1.5.x | 1.6.0，默认负档 |
+
+</details>
 
 ## 下载
 
@@ -115,41 +116,40 @@ AutoFDO 完整 boot SHA-256：
 
 ## 验收基线
 
-Pulse Stable 1215 已完成构建、KMI、功能与模块边界核对：
+Pulse Stable 1215 已完成发布前检查：
 
-| 门禁 | 结果 |
+| 项目 | 结果 |
 |---|---|
-| AutoFDO QEMU | 逐页、8 页批量、尾批、32 页批量和双向切换全部回读 PASS |
-| ThinLTO QEMU | 逐页与 8 页批量回读 PASS |
-| KMI 布局 | `scan_control` 128 B，`android_vendor_data1` 偏移 120 |
-| 导出符号 | 两版 15,639 行 `vmlinux.symvers` 完全一致 |
-| 模块依赖 | 本次 490 项样本缺失 0、CRC 不符 0 |
-| 稳定性 | 构建、功能与兼容门禁通过，理论上可稳定日用 |
+| 内核构建 | AutoFDO 与 ThinLTO 均构建成功，功能配置一致 |
+| 回收功能 | 逐页、8 页批量、尾批、32 页批量和双向切换均通过回读 |
+| 厂商兼容 | 本次检查的 490 项模块依赖均通过 |
+| 系统兼容 | 原厂关键结构、导出符号和模块 CRC 边界已核对 |
+| 日常稳定性 | 按当前构建和功能检查，理论上可稳定日用 |
 
-详细日志、哈希和边界说明见 [Pulse Stable 1215 验证](VERIFY-pulse-stable-1215.md)。
+更完整的测试记录、文件哈希和限制说明见 [Pulse Stable 1215 验证](VERIFY-pulse-stable-1215.md)。
 
 ## Pulse Kernel Addon
 
-<table>
+<table cellpadding="12">
 <tr>
-<td width="38%" valign="top">
+<td width="32%" valign="top">
 <img src="assets/addon-webui-pulse-stable-1215.png" alt="Pulse Kernel Addon 1.9.4 WebUI" width="100%">
-<p align="center"><sub>Pulse Kernel Addon 1.9.4 · 内核控制 · 逐页同步</sub></p>
+<p align="center"><sub>Pulse Kernel Addon 1.9.4 · 内核控制 · 逐页同步</sub><br><sub><strong>图片数据仅供参考</strong>，实际数值以设备为准</sub></p>
 </td>
-<td valign="top">
+<td width="68%" valign="top">
 
-### 不是仪表盘，而是内核回收控制面
+### 不只是看数据，而是直接控制内核
 
-Addon 1.9.4 负责把内核能力变成可操作、可恢复、可观察的设备配置：
+打开这个页面，可以完成这些实际操作：
 
-- **选择回收控制权**：自动、内核或 Addon；新内核直接使用内核主动回收控制器，旧内核才回退 daemon。
-- **即时切换执行方式**：逐页同步与 8 页同步批量直接写入内核，压缩算法在下次启动生效。
-- **约束回收行为**：水位、PSI、CPU 忙闸门、最小 anon、单次大小、冷却、窗口和次级回收层全部可配置。
-- **管理厂商策略屏蔽**：确认 OSense / Nirvana 覆盖是否生效，而不只是展示已挂载文件。
-- **执行控制操作**：启用/停用主动回收、立即检查、重启控制器、检查 Addon 更新。
-- **闭环反馈**：动作数、有效次数、释放量、扫描数、PSI 趋势和回收日志用于判断控制是否有效。
+- **决定谁来回收**：选择自动、内核控制器或 Addon 控制器。
+- **决定怎么压缩**：在逐页同步和 8 页批量之间即时切换。
+- **决定什么时候回收**：设置内存水位、CPU 压力、最小后台占用和冷却时间。
+- **管理厂商策略**：开启或确认 OSense、Nirvana 的内存管理屏蔽状态。
+- **马上执行**：启用或停用主动回收、立即检查、重启控制器。
+- **判断有没有效果**：查看动作数、释放量、PSI 趋势和回收日志。
 
-监测数据只是反馈层；真正作用是决定 **谁回收、何时回收、回收多少、用哪种执行路径**。
+数据展示只是反馈，核心作用是控制 **谁回收、何时回收、回收多少、怎么压缩**。
 
 </td>
 </tr>
@@ -170,9 +170,9 @@ Addon 1.9.4 负责把内核能力变成可操作、可恢复、可观察的设�
 ## 兼容性与注意
 
 - 目标设备：`RMX3888 / SM8650 / ColorOS 17 .120`。
-- 内核 release string 固定为 `6.1.157-android14-11-o-gdb34703cc893`，用于保持 `/system_dlkm` 厂商模块查找一致。
-- zram / zswap 关闭；依赖内核 zram API 的厂商模块不会加载。
-- `mincore()` 会把压缩条目报告为驻留，判断回收应查看 RSS、Memcomp 和主动回收统计。
+- 系统识别用的内核版本号保持不变，避免厂商模块找不到对应内核。
+- zram / zswap 默认关闭；依赖它们的厂商模块不会加载。
+- 有些内存工具会把压缩页显示成仍驻留，判断实际回收效果应看 RSS、Memcomp 和 Addon 统计。
 - 多个模块提供同名 `my_stock/etc/extension/*.xml` 时可能发生共存冲突。
 - AVB 元数据沿用底包结构；这不代表原厂签名认证。
 
