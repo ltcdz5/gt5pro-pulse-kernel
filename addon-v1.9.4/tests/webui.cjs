@@ -14,14 +14,20 @@ SwapTotal: 0 kB
 @kernel
 #47 SMP PREEMPT
 @module
-version=1.9.3
-versionCode=193
+version=1.9.4
+versionCode=194
 @cmdline
 memcomp.async=0
+@exec-mode
+page
+@capabilities
+exec 1
 @stat
 6442450944 1073741824 2147483648
 @compressor
 lz4
+@async
+unavailable
 @sync-batch
 batches 12
 pages 384
@@ -134,7 +140,7 @@ async function main() {
         exec(command, options, callback) {
           window.commands.push(command);
           if (command.includes('module.prop') && !command.includes('meminfo')) {
-            setTimeout(() => window[callback](0, 'version=1.9.3\nversionCode=193\n', ''), 10);
+            setTimeout(() => window[callback](0, 'version=1.9.4\nversionCode=194\n', ''), 10);
             return;
           }
           if (command.includes('control.sh set-mode')) {
@@ -178,10 +184,10 @@ async function main() {
       window.fetch = async () => ({
         ok: true,
         json: async () => [{
-          tag_name: 'pulse2-r95-proactive-r6-test',
-          name: 'Pulse2 R6 experiment',
-          body: 'Addon v1.9.3\n\n- generic metamodule profile mounting',
-          assets: [{ name: 'Pulse-Kernel-Addon-v1.9.3.zip' }],
+          tag_name: 'pulse-stable-1215',
+          name: 'Pulse Stable 1215',
+          body: 'Addon v1.9.4\n\n- generic metamodule profile mounting',
+          assets: [{ name: 'Pulse-Kernel-Addon-v1.9.4.zip' }],
         }],
       });
     }, snapshot);
@@ -192,7 +198,7 @@ async function main() {
     assert.equal(await page.locator('#total').textContent(), '10.00 GiB');
     assert.equal(await page.locator('#ratio').textContent(), '3.00∶1');
     assert.equal(await page.locator('#guard-status').textContent(), '2 / 2 已生效');
-    assert.equal(await page.locator('#mode-page').isDisabled(), true);
+    assert.equal(await page.locator('#mode-page').isDisabled(), false);
     assert.equal(await page.locator('#codec-zstd').isDisabled(), true);
     assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.top-bar')).paddingTop), '28px');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -200,16 +206,16 @@ async function main() {
 
     // 内核版本必须来自设备 uname -v，而不是写死的 #47。
     assert.equal(await page.locator('#kernel-version').textContent(), '#47');
-        assert.equal(await page.locator('#module-version').textContent(), 'v1.9.3');
+    assert.equal(await page.locator('#module-version').textContent(), 'v1.9.4');
     assert.equal(await page.locator('#sync-batches').textContent(), '12 批 / 384 页');
     assert.equal(await page.locator('#mode-batch').textContent(), 'MSB');
     assert.equal(await page.locator('#sync-batch-label').textContent(), 'MSB 批量');
     await page.evaluate(() => {
-      window.fixture = window.fixture.replace('#47 SMP PREEMPT', '#95-afdo-proactive-r6-test SMP PREEMPT Mon Dec 7 16:30:00 CST 2026');
+      window.fixture = window.fixture.replace('#47 SMP PREEMPT', '#95-pulse-stable-1215 SMP PREEMPT Tue Dec 15 21:30:00 CST 2026');
     });
     await page.locator('#refresh').click();
-    await page.waitForFunction(() => document.querySelector('#kernel-version').textContent === '#95-afdo-proactive-r6-test');
-    assert.equal(await page.locator('#kernel-version').textContent(), '#95-afdo-proactive-r6-test');
+    await page.waitForFunction(() => document.querySelector('#kernel-version').textContent === '#95-pulse-stable-1215');
+    assert.equal(await page.locator('#kernel-version').textContent(), '#95-pulse-stable-1215');
 
     // 作者信息：GitHub 与酷安都必须是真实链接。
     const githubLink = page.locator('#author-github');
@@ -289,9 +295,9 @@ async function main() {
     assert.equal((await page.locator('body').innerText()).includes('安装前请备份当前 boot'), false);
 
     await page.locator('#check-update').click();
-    await page.getByText('当前 Addon v1.9.3 已是最新', { exact: true }).waitFor();
+    await page.getByText('当前 Addon v1.9.4 已是最新', { exact: true }).waitFor();
     assert.equal(await page.locator('#update-details').isVisible(), true);
-    assert.equal(await page.locator('#update-status').textContent(), '当前 Addon v1.9.3 已是最新');
+    assert.equal(await page.locator('#update-status').textContent(), '当前 Addon v1.9.4 已是最新');
 
     const loadedFonts = await page.evaluate(async () => {
       await document.fonts.ready;
@@ -301,6 +307,12 @@ async function main() {
 
     if (shotDirectory) {
       await mkdir(shotDirectory, { recursive: true });
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        const status = document.querySelector('#copy-log-status');
+        status.textContent = '';
+        delete status.dataset.state;
+      });
       await page.screenshot({ path: path.join(shotDirectory, 'webui-390.png'), fullPage: true });
     }
     if (process.env.PULSE_WEBUI_SCREENSHOT) {
@@ -316,8 +328,7 @@ async function main() {
 
     await page.evaluate(() => {
       window.fixture = window.fixture.replace('MemAvailable: 4194304', 'MemAvailable: 3145728')
-        .replace('dark 0\n--system-primary #445f89', 'dark 1\n--system-primary #acc8f8') +
-        '@exec-mode\npage\n@capabilities\nexec 1\n';
+        .replace('dark 0\n--system-primary #445f89', 'dark 1\n--system-primary #acc8f8');
     });
     await page.waitForFunction(() => document.querySelector('#available-percent').textContent === '70.0%');
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'dark');
@@ -367,10 +378,10 @@ async function main() {
     // 320px：长内核版本必须动态显示、不溢出，标签左值右且同一行。
     await page.setViewportSize({ width: 320, height: 740 });
     await page.evaluate(data => {
-      window.fixture = data.replace('#47 SMP PREEMPT', '#95-afdo-proactive-r6-test-long-build-tag SMP PREEMPT Mon Dec 7 16:30:00 CST 2026');
+      window.fixture = data.replace('#47 SMP PREEMPT', '#95-pulse-stable-1215-long-build-tag SMP PREEMPT Tue Dec 15 21:30:00 CST 2026');
     }, snapshot);
     await page.locator('#refresh').click();
-    await page.waitForFunction(() => document.querySelector('#kernel-version').textContent === '#95-afdo-proactive-r6-test-long-build-tag');
+    await page.waitForFunction(() => document.querySelector('#kernel-version').textContent === '#95-pulse-stable-1215-long-build-tag');
     const kernelRow = await page.evaluate(() => {
       const dd = document.querySelector('#kernel-version');
       const dt = dd.parentElement.querySelector('dt');

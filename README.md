@@ -130,13 +130,30 @@ Pulse Stable 1215 已完成构建、KMI、功能与模块边界核对：
 
 ## Pulse Kernel Addon
 
-Addon 1.9.4 是内核的独立控制面，不参与内核刷写：
+<table>
+<tr>
+<td width="38%" valign="top">
+<img src="assets/addon-webui-pulse-stable-1215.png" alt="Pulse Kernel Addon 1.9.4 WebUI" width="100%">
+<p align="center"><sub>Pulse Kernel Addon 1.9.4 · 内核控制 · 逐页同步</sub></p>
+</td>
+<td valign="top">
 
-- 一页式 WebUI：内存、Memcomp、PSI、回收统计与日志；
-- 在逐页同步和 8 页同步批量之间切换；
-- 启停内核主动回收控制器，查看目标、动作与回收趋势；
-- 屏蔽 OSense / Nirvana 部分厂商内存策略；
-- 通过 `my_stock` 适配 NoMount、Hybrid Mount 等元模块。
+### 不是仪表盘，而是内核回收控制面
+
+Addon 1.9.4 负责把内核能力变成可操作、可恢复、可观察的设备配置：
+
+- **选择回收控制权**：自动、内核或 Addon；新内核直接使用内核主动回收控制器，旧内核才回退 daemon。
+- **即时切换执行方式**：逐页同步与 8 页同步批量直接写入内核，压缩算法在下次启动生效。
+- **约束回收行为**：水位、PSI、CPU 忙闸门、最小 anon、单次大小、冷却、窗口和次级回收层全部可配置。
+- **管理厂商策略屏蔽**：确认 OSense / Nirvana 覆盖是否生效，而不只是展示已挂载文件。
+- **执行控制操作**：启用/停用主动回收、立即检查、重启控制器、检查 Addon 更新。
+- **闭环反馈**：动作数、有效次数、释放量、扫描数、PSI 趋势和回收日志用于判断控制是否有效。
+
+监测数据只是反馈层；真正作用是决定 **谁回收、何时回收、回收多少、用哪种执行路径**。
+
+</td>
+</tr>
+</table>
 
 [Addon 说明](addon-v1.9.4/README.md) · [验证记录](VERIFY-addon-v1.9.4.md) · [模块下载](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse-Kernel-Addon-v1.9.4.zip)
 
