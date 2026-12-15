@@ -42,7 +42,7 @@ Profile、采样权重和匹配边界见源码包内的 `SAMPLING.md`。Profile 
 
 ## 验收
 
-完整验收记录见 [../VERIFY-pulse2-r95.md](../VERIFY-pulse2-r95.md)，发布说明见 [../RELEASE-pulse2-r95.md](../RELEASE-pulse2-r95.md)。
+完整验收记录见 [../../../docs/verification/VERIFY-pulse2-r95.md](../../../docs/verification/VERIFY-pulse2-r95.md)，发布说明见 [../../../docs/releases/RELEASE-pulse2-r95.md](../../../docs/releases/RELEASE-pulse2-r95.md)。
 
 ## 致谢
 

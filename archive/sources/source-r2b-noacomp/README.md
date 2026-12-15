@@ -18,6 +18,6 @@
 
 ## 验证
 
-真机数据、QEMU 回归、产物哈希和未完成边界见仓库根 [R2-B 验证](../VERIFY-pulse2-r95-r2b-noacomp.md)。
+真机数据、QEMU 回归、产物哈希和未完成边界见仓库根 [R2-B 验证](../../../docs/verification/VERIFY-pulse2-r95-r2b-noacomp.md)。
 
 本版不提供软件异步执行模式；`async_enabled` 读回 `unavailable`，`exec_mode=async` 返回 `EOPNOTSUPP`。

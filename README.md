@@ -141,133 +141,28 @@ Pulse Stable 1215 已完成发布前检查：
 
 ## Pulse Kernel Addon
 
-Addon 1.9.4 与内核分开安装，是日常调节和观察 Pulse 的入口。下面按实际页面板块说明。
-
-> 图片数据仅供参考，实际数值、可用按钮和显示内容以设备当前状态为准。
-
-### 内存概览
+Addon 1.9.4 与内核分开安装，提供设备端控制、统计和厂商策略屏蔽。
 
 <table cellpadding="16">
 <tr>
-<td width="36%" valign="top">
-<img src="assets/addon-overview.png" alt="内存概览与主动回收摘要" width="100%">
+<td width="34%" valign="top">
+<img src="assets/addon-webui-pulse-stable-1215.png" alt="Pulse Kernel Addon 1.9.4 WebUI" width="100%">
+<p align="center"><sub>图片数据仅供参考，实际数值以设备为准</sub></p>
 </td>
-<td width="64%" valign="top">
+<td width="66%" valign="top">
 
-首屏展示当前物理内存和主动回收的运行摘要。圆环表示已用比例，右侧分别显示内存和 CPU 的压力情况，下方给出已用容量与总容量。
-
-主动回收区域会显示当前由谁控制，以及累计动作、有效动作、释放量、扫描次数和运行时间。它可以快速回答两个问题：
-
-- 当前内存是否已经紧张；
-- 主动回收是否正在工作，以及最近有没有产生有效结果。
+- **内存概览**：显示已用/总容量、内存与 CPU PSI、主动回收状态和累计结果。
+- **Memcomp**：查看压缩池效率、压缩前后数据和回收计数；Scene 已适配 Memcomp 数据显示。
+- **压缩设置**：切换逐页/8 页批量、Zstd/LZ4 和自动/内核/模块控制权。
+- **厂商屏蔽**：确认 OSense、Nirvana 覆盖是否生效。
+- **主动回收**：调整水位、PSI/CPU 阈值和冷却，启停控制器、立即检查、重启、查看趋势和复制日志。
+- **关于与更新**：显示内核/Addon 版本、作者链接并检查 GitHub Release 更新。
 
 </td>
 </tr>
 </table>
 
-### Memcomp 压缩数据
-
-<table cellpadding="16">
-<tr>
-<td width="36%" valign="top">
-<img src="assets/addon-memcomp.png" alt="Memcomp 压缩池统计" width="100%">
-</td>
-<td width="64%" valign="top">
-
-这里显示 Memcomp 的压缩池状态，包括压缩前数据、压缩后数据、压缩池实际占用和压缩效率。展开“回收与错误计数”后，还可以查看后台压缩、直接回收压缩、批量同步、失败次数、OOM 和交换空间情况。
-
-压缩效率是压缩前数据与池占用的估算比例，不代表整机节省了多少内存。判断实际效果时，应同时看压缩池占用、RSS 和主动回收结果。
-
-Scene 已适配 Memcomp 数据显示，可以在Scene中直接查看压缩状态。
-
-</td>
-</tr>
-</table>
-
-### 压缩设置
-
-<table cellpadding="16">
-<tr>
-<td width="36%" valign="top">
-<img src="assets/addon-controls.png" alt="执行方式、压缩算法和回收控制权" width="100%">
-</td>
-<td width="64%" valign="top">
-
-这一板块负责三个核心选择：
-
-- **执行方式**：逐页同步或 8 页同步批量，切换后立即写入内核。
-- **压缩算法**：Zstd 或 LZ4，保存后需要下次重启生效。
-- **回收控制权**：自动、内核或模块。新内核优先使用内核控制，旧内核才需要 Addon 控制器。
-
-按钮是否可点由当前内核能力和启动参数决定。执行方式与回收控制权相互独立：选择模块控制，不会自动开启后台异步压缩。
-
-</td>
-</tr>
-</table>
-
-### 厂商内存管理屏蔽
-
-<table cellpadding="16">
-<tr>
-<td width="36%" valign="top">
-<img src="assets/addon-guard.png" alt="OSense 与 Nirvana 屏蔽状态" width="100%">
-</td>
-<td width="64%" valign="top">
-
-这里显示 OSense 和 Nirvana 两份厂商内存配置是否已经生效。`2 / 2` 表示两份覆盖都已挂载并被系统读取，单一配置未命中时会明确显示未生效。
-
-屏蔽不是关闭全部厂商内存管理，而是覆盖会与 Pulse 主动回收冲突的部分，同时保留必要的交换、相机缓存和后台排名逻辑。
-
-要让覆盖真正生效，需要先启用支持 ColorOS `my_stock` 的元模块。
-
-</td>
-</tr>
-</table>
-
-### 主动回收控制
-
-<table cellpadding="16">
-<tr>
-<td width="36%" valign="top">
-<img src="assets/addon-reclaim.png" alt="主动回收参数、按钮、趋势图和日志" width="100%">
-</td>
-<td width="64%" valign="top">
-
-这是 Addon 的核心控制区，不只是显示统计。这里可以查看和调整回收触发水位、PSI 阈值、单次回收量、冷却时间、CPU 忙闸门、最小后台占用和次级回收层。
-
-底部按钮可以：
-
-- 启用或停用主动回收；
-- 立即执行一次检查；
-- 重启控制器；
-- 一键复制回收日志。
-
-趋势图把内存占用、内存 PSI、CPU PSI 和本次新增动作放在同一时间轴上，用来判断回收是否真的发生在压力升高之后。日志则会记录扫描、目标应用和释放结果。
-
-</td>
-</tr>
-</table>
-
-### 关于与更新
-
-<table cellpadding="16">
-<tr>
-<td width="36%" valign="top">
-<img src="assets/addon-about.png" alt="内核版本、模块版本和更新检查" width="100%">
-</td>
-<td width="64%" valign="top">
-
-这里显示当前内核版本和 Addon 版本，并提供 GitHub、酷安和项目地址入口。
-
-“检查更新”会读取 GitHub Releases，显示当前是否已是最新版本，并可展开查看最新发布内容。内核和 Addon 版本分别展示，方便确认配套关系。
-
-</td>
-</tr>
-</table>
-
----
-
-[Addon 说明](addon-v1.9.4/README.md) · [验证记录](VERIFY-addon-v1.9.4.md) · [模块下载](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse-Kernel-Addon-v1.9.4.zip)
+[界面分板块说明](addon-v1.9.4/WEBUI.md) · [Addon 说明](addon-v1.9.4/README.md) · [验证记录](VERIFY-addon-v1.9.4.md) · [模块下载](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse-Kernel-Addon-v1.9.4.zip)
 
 ## 源码与构建
 
@@ -277,6 +172,7 @@ Scene 已适配 Memcomp 数据显示，可以在Scene中直接查看压缩状态
 - [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650)
 - [OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md)
 - [Release 说明](RELEASE-pulse-stable-1215.md)
+- [历史资料索引](ARCHIVE.md)
 - [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
 ## 兼容性与注意

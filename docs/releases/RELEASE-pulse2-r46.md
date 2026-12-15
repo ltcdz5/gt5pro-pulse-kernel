@@ -6,7 +6,7 @@ Pulse2 是 memcomp 从 Android 6.12 移植到 Linux 6.1.157 的测试系列。`#
 
 - `#45` 及之前，direct / memcg 定向回收、`MADV_PAGEOUT` 与 kswapd 都会把匿名页批次交给软件异步 worker，回收线程在 `memcomp_async_wait()` 无超时地等整批压缩完成。前台任务本就阻塞等内存，这段等待只增加延迟；实测压力回读 14–35 s/遍，等待尾部到 85 ms。
 - `#46` 在 `mm/vmscan.c` 的 `memcomp_may_defer()` 增加一行判定：来源不是 kswapd 时不推迟，直接同步内联压缩。于是前台 direct / memcg / `MADV_PAGEOUT` 全部走同步；kswapd 后台回收仍用异步流水线。
-- memcomp 批次容量、启动阈值、worker 并发上限、统计和发布配置沿用 `#45`。`uname -r` 仍为 `6.1.157-android14-11-o-gdb34703cc893`。源码另含 KUnit 测试适配，见[对应源码说明](source-r46/README.md)。
+- memcomp 批次容量、启动阈值、worker 并发上限、统计和发布配置沿用 `#45`。`uname -r` 仍为 `6.1.157-android14-11-o-gdb34703cc893`。源码另含 KUnit 测试适配，见[对应源码说明](../../archive/sources/source-r46/README.md)。
 
 ## 真机验收（`_a` 槽）
 

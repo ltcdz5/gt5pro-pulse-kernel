@@ -21,7 +21,7 @@
 
 虽然 Nord 5 是 SM8635，但这套源码可以作为 GT5 Pro 的构建基线。建议先拿到自己设备的原厂配置（如 /proc/config.gz）、内核版本串、boot、vendor_boot，以及同一固件的 vendor_dlkm、system_dlkm 模块。保留原厂镜像，确保能回退。
 
-构建时注意厂商源码的目录结构和符号链接，特别是 cpu、storage、synchronize、oplus_resctrl 等相关目录。可以参考[已有源码包的构建说明](source-r45/README.md)，但配置应根据目标机型调整，不必开启其中的 Memcomp。
+构建时注意厂商源码的目录结构和符号链接，特别是 cpu、storage、synchronize、oplus_resctrl 等相关目录。可以参考[已有源码包的构建说明](archive/sources/source-r45/README.md)，但配置应根据目标机型调整，不必开启其中的 Memcomp。
 
 另外，[cctv18 PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85) 提到了从 Nord 5 厂商源码同步七个 kernel/oplus_cpu/sched/ 相关文件的做法。这是社区提供的构建适配参考，我没有单独验证这一步对 GT5 Pro 是否必不可少。
 
@@ -119,7 +119,7 @@ CONFIG_LOCALVERSION="-android14-11-o-gdb34703cc893"
 
 本机适配时将原厂模块对应的公开证书加入内核构建，并通过 CONFIG_SYSTEM_TRUSTED_KEYS 指定证书列表。GT5 Pro 的 .120 固件还涉及另一张 OEM 公钥，因此后续构建同时保留了新旧两张。
 
-可以参考[证书配置及检查脚本说明](source-r45/README.md#证书)。本机使用 cert_gate.sh 检查证书是否进入最终 Image，两张证书对应的列表长度记录为 2714 字节。这只是本机数据，不是其他机型的标准。
+可以参考[证书配置及检查脚本说明](archive/sources/source-r45/README.md#证书)。本机使用 cert_gate.sh 检查证书是否进入最终 Image，两张证书对应的列表长度记录为 2714 字节。这只是本机数据，不是其他机型的标准。
 
 这里用的是公开的验证证书，不需要厂商私钥，也不是给 boot 做原厂 AVB 签名。不要把关闭签名检查或强制加载模块当成兼容性修复。
 
@@ -136,7 +136,7 @@ CONFIG_LOCALVERSION="-android14-11-o-gdb34703cc893"
 
 可以将模块中的未定义符号和 __versions 与新内核的 vmlinux.symvers、其他提供依赖的模块进行比较。重点看新内核是否丢失了原有接口，或者改变了模块所依赖的符号版本。CRC 一致也不能证明结构体布局和运行行为都正确。
 
-例如，[本机 R91 的检查记录](VERIFY-pulse2-r91.md#闸门) 覆盖 vendor_boot 490 个、vendor_dlkm 439 个、system_dlkm 60 个模块。在该检查口径下，可匹配的符号未发现 CRC 失配；原有缺失计数为 28 / 28 / 0，没有新增。相对更早的基线仍有 Zstd 升级引入的 10 个 CRC 变化。
+例如，[本机 R91 的检查记录](docs/verification/VERIFY-pulse2-r91.md#闸门) 覆盖 vendor_boot 490 个、vendor_dlkm 439 个、system_dlkm 60 个模块。在该检查口径下，可匹配的符号未发现 CRC 失配；原有缺失计数为 28 / 28 / 0，没有新增。相对更早的基线仍有 Zstd 升级引入的 10 个 CRC 变化。
 
 这些数据只是一次模块兼容性检查的结果，不是所有模块均能加载或所有功能均正常的证明。
 
@@ -168,7 +168,7 @@ CONFIG_LOCALVERSION="-android14-11-o-gdb34703cc893"
 
 - [cctv18 PR #85：6.1.157 构建及适配](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)
 - [本人在 GT5 Pro 上的独立复现与验证](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85#issuecomment-7101371967)
-- [本仓库的源码构建与证书说明](source-r45/README.md)
-- [厂商模块检查记录](VERIFY-pulse2-r91.md)
+- [本仓库的源码构建与证书说明](archive/sources/source-r45/README.md)
+- [厂商模块检查记录](docs/verification/VERIFY-pulse2-r91.md)
 
 如果想移植 Memcomp，可以另外参考我的 [6.1 移植说明](https://github.com/ltcdz5/memcomp/blob/port/6.1-sm8650/PORTING-6.1.md) 和[移植补丁](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650/patches/6.1)。
