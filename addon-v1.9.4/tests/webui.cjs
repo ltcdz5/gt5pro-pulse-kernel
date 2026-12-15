@@ -315,6 +315,31 @@ async function main() {
       });
       await page.screenshot({ path: path.join(shotDirectory, 'webui-390.png'), fullPage: true });
     }
+    if (process.env.PULSE_WEBUI_SECTIONS) {
+      const sectionDirectory = process.env.PULSE_WEBUI_SECTIONS;
+      await mkdir(sectionDirectory, { recursive: true });
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        document.querySelector('.top-bar').style.position = 'static';
+        const status = document.querySelector('#copy-log-status');
+        status.textContent = '';
+        delete status.dataset.state;
+      });
+      const sections = {
+        'addon-overview.png': '.overview',
+        'addon-memcomp.png': 'section[aria-labelledby="memcomp-heading"]',
+        'addon-controls.png': 'section[aria-labelledby="controls-heading"]',
+        'addon-guard.png': 'section[aria-labelledby="guard-heading"]',
+        'addon-reclaim.png': 'section[aria-labelledby="reclaim-heading"]',
+        'addon-about.png': 'section.about',
+      };
+      for (const [name, selector] of Object.entries(sections)) {
+        await page.locator(selector).screenshot({ path: path.join(sectionDirectory, name) });
+      }
+      await page.evaluate(() => {
+        document.querySelector('.top-bar').style.position = '';
+      });
+    }
     if (process.env.PULSE_WEBUI_SCREENSHOT) {
       await page.evaluate(() => {
         window.fixture = window.fixture.replace(/#\S+ SMP PREEMPT/, '#51 SMP PREEMPT') +
