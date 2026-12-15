@@ -15,7 +15,7 @@
 - 恢复 9 个 MGLRU/回收 tracepoint/traceiter：`kswapd_shrink_node`、`perform_reclaim`、`clear_reclaimed_folio`、`evict_folios_bypass`、`filemap_pages`、`keep_reclaimed_folio`、`lru_gen_add_folio_skip`、`lru_gen_del_folio_skip`、`mglru_should_abort_scan_ex`。
 - 导出 `isolate_folio`，CRC `0xc25ee4e8`。
 - 补充 `ufshcd_dealloc_host` 兼容导出，CRC `0xf2ef8538`。
-- 保留 ThinLTO、AutoFDO、CFI、SCS、PGO/BOLT 和既有 Memcomp 修复。
+- 保留 ThinLTO、AutoFDO、CFI、SCS 和既有 Memcomp 修复；PGO/BOLT 仅保留历史构建脚本，不是本版交付能力。
 
 完整相对基线差异见 `pulse-stable-1215-from-r2b.patch`；回收兼容补丁另见 `r2c-restore-reclaim.patch`。
 
@@ -48,6 +48,6 @@ TOOLCHAIN=/path/to/Clang-93/bin JOBS=12 ./build-pulse-stable-1215.sh
 
 ## 验证范围
 
-QEMU 已覆盖逐页、8 页批量、尾批、32 页批量、page/batch 双向切换和 ThinLTO 冒烟。490 项静态模块门禁通过的口径是：488 个常规厂商模块加同树 `rfkill.ko`、`libarc4.ko`。
+QEMU 已覆盖逐页、8 页批量、尾批、32 页批量（仅回归项，不是交付上限）、page/batch 双向切换和 ThinLTO 冒烟。490 项静态模块门禁通过的口径是：488 个常规厂商模块加同树 `rfkill.ko`、`libarc4.ko`；不代表整机所有模块都已逐一验证。
 
 详细结果见 Release 的 `VERIFY-pulse-stable-1215.md`。

@@ -32,7 +32,7 @@ AutoFDO：
 | 逐页 | `pgsteal_delta=2432`，`pending=0 owner=0`，INTEGRITY PASS |
 | 8 页批量 | 304 批 / 2432 页，INTEGRITY PASS |
 | 尾批 | 312 批 / 2490 页，INTEGRITY PASS |
-| 32 页批量 | 76 批 / 2432 页，INTEGRITY PASS |
+| 32 页批量（仅 QEMU 回归，不是交付上限） | 76 批 / 2432 页，INTEGRITY PASS |
 | page→batch | 288 批 / 2304 页，`pending=0 owner=0 lease_ok=1`，INTEGRITY PASS |
 | batch→page | 304 批 / 2432 页，`pending=0 owner=0 lease_ok=1`，INTEGRITY PASS |
 
@@ -52,7 +52,7 @@ ThinLTO：
 VERDICT: PASS modules=490 missing=0 crc=0
 ```
 
-这 490 项由 488 个常规厂商模块加当前源码树构建的 `rfkill.ko`、`libarc4.ko` 组成。
+这 490 项是本次检查的样本：488 个常规厂商模块加当前源码树构建的 `rfkill.ko`、`libarc4.ko`，不代表整机所有模块都已逐一验证。
 
 ## Boot 与附件
 
@@ -65,6 +65,6 @@ VERDICT: PASS modules=490 missing=0 crc=0
 
 - 构建身份、双版本配置差异、符号表一致性、结构布局和启动载荷均已核对。
 - 两版均通过对应的 QEMU 逐页/批量及切换回归，回读完整，无 panic、Oops、CFI failure 或资源泄漏迹象。
-- 本次发布的 490 项模块静态依赖与 CRC 门禁全部通过。
+- 本次发布的 490 项静态模块样本（488 个常规厂商模块 + 同树 `rfkill.ko`、`libarc4.ko`）依赖与 CRC 门禁全部通过，不代表整机所有模块都已逐一验证。
 - 基于以上门禁，本版理论上可稳定日用，定位为 Pulse Stable 1215 基线版本。
 - AVB 元数据沿用底包，保留结构完整性；该项只描述镜像结构，不代表原厂签名认证。

@@ -1,0 +1,11 @@
+# Pulse Kernel Addon 许可证说明
+
+`addon-v1.9.4/` 内的原创模块脚本、WebUI、主动回收控制器源码与文档按 **GPL-2.0-only** 提供，完整许可证文本见同目录的 `LICENSE`（与仓库根目录 `LICENSE` 相同）。
+
+WebUI 字体按 SIL Open Font License 1.1 分发：
+
+- `webroot/flyme-latin.woff2`：Inter，Copyright © 2020 The Inter Project Authors，许可证文本见 `webroot/OFL-Inter.txt`
+- `webroot/flyme-hans.woff2`：Source Han Sans SC VF，Copyright 2014-2021 Adobe，许可证文本见 `webroot/OFL-NotoSansSC.txt`
+- `webroot/noto-sans-sc.woff2`：Noto Sans SC Thin，Copyright 2014-2021 Adobe，许可证文本见 `webroot/OFL-NotoSansSC.txt`
+
+其他第三方名称、商标和项目名称归其各自所有者。若某个文件附带的许可证与本文件不一致，以该文件附带的许可证为准。

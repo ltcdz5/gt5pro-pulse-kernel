@@ -8,11 +8,11 @@
 
 ## 内核补丁
 
-`source-r*/patches/` 下的补丁是对 Linux 内核及厂商内核源码的修改，继续适用被修改文件的许可证。大多数文件为 GPL-2.0-only；例如 `source-r52/patches/pulse2-r52-vs-r51-zstd.patch` 中的 Zstd 代码为 `GPL-2.0+ OR BSD-3-Clause`。其他第三方文件以文件头 SPDX 标识为准。
+`archive/sources/source-r*/patches/` 下的补丁是对 Linux 内核及厂商内核源码的修改，继续适用被修改文件的许可证。大多数文件为 GPL-2.0-only；例如 `archive/sources/source-r52/patches/pulse2-r52-vs-r51-zstd.patch` 中的 Zstd 代码为 `GPL-2.0+ OR BSD-3-Clause`。其他第三方文件以文件头 SPDX 标识为准。
 
 ## 字体
 
-`addon-v1.7.0/webroot/` 内字体按 SIL Open Font License 1.1 分发：
+`archive/addons/addon-v1.7.0/webroot/` 内字体按 SIL Open Font License 1.1 分发：
 
 - `flyme-latin.woff2`：Inter，Copyright © 2020 The Inter Project Authors，见 `OFL-Inter.txt`
 - `flyme-hans.woff2`：Source Han Sans SC VF，Copyright 2014-2021 Adobe，见 `OFL-NotoSansSC.txt`

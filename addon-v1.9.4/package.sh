@@ -13,5 +13,5 @@ rm -f Pulse-Kernel-Addon-v1.9.4.zip
 zip -X -r Pulse-Kernel-Addon-v1.9.4.zip \
   module.prop README.md post-fs-data.sh service.sh customize.sh uninstall.sh \
   control.sh action.sh nirvana.awk osense.awk profiles.sh \
-  bin/pulse-reclaim config webroot >/dev/null
+  bin/pulse-reclaim config webroot LICENSE NOTICE >/dev/null
 sha256sum Pulse-Kernel-Addon-v1.9.4.zip bin/pulse-reclaim-aarch64

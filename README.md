@@ -34,17 +34,17 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 
 ## 特性与补丁
 
-- [x] **精简 Memcomp 执行架构**：默认逐页同步，可选 8 页同步批量，不再依赖后台 worker、异步池和双缓冲。
+- [x] **精简 Memcomp 执行架构**：默认逐页同步，可选 8 页同步批量；软件异步路径已删除。
 - [x] **对齐原厂回收接口**：恢复 `scan_control` 原厂布局，补齐 MGLRU/回收 hook、`isolate_folio` 和 UFS 兼容导出。
 - [x] **ThinLTO / AutoFDO 双构建**：两版使用同一源码和功能配置，只差 `CONFIG_AUTOFDO_CLANG`。
 - [x] **配套 Addon 控制面**：支持逐页/批量切换、算法选择、回收控制权、压力阈值、启停和 Scene 数据显示。
 - [x] **保留存储与稳定性补丁**：F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等修复。
 - [x] **保留网络增强**：BBRv3、TCP Brutal、BetterNet 和 IPv6 NAT 相关配置。
-- [x] **保留安全与模块兼容**：CFI、SCS、PGO/BOLT 构建路线，以及双 OEM 公钥和独立 transport 表。
+- [x] **保留安全与模块兼容**：CFI、SCS、双 OEM 公钥和独立 transport 表；PGO/BOLT 仅保留历史构建脚本。
 
 ### 详细说明
 
-- **Memcomp 执行路径**：删除软件 workqueue 异步池、异步请求/异步 KUnit 和不可达的硬件 acomp 池；批量只使用一个共享回收上下文，不再维护 `fill/busy` 和 `flush_work()`。`memcomp_deferred` 缩减到 208 B。
+- **Memcomp 执行路径**：软件异步路径已删除；同步批量只使用一个共享回收上下文，不再维护 `fill/busy` 和 `flush_work()`。`memcomp_deferred` 缩减到 208 B。
 - **原厂兼容**：`scan_control` 恢复 128 B，`android_vendor_data1` 回到偏移 120；补齐 9 个 MGLRU/回收 hook、`isolate_folio` 和 `ufshcd_dealloc_host`，不修改 `swap_info_struct`，保持厂商模块 CRC 一致。
 - **双构建**：AutoFDO 版使用 ThinLTO + AutoFDO，对照版只关闭 `CONFIG_AUTOFDO_CLANG`；两版 `vmlinux.symvers` 完全一致。
 - **Addon**：可切 Zstd/LZ4、逐页/8 页批量、自动/内核/模块控制权，调整水位、PSI/CPU 阈值和冷却时间，并查看 OSense/Nirvana 状态；Scene 已适配 Memcomp 数据。
@@ -95,11 +95,13 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 
 ## 三步安装
 
-1. **备份 boot**：保存当前活动槽的 `boot_a` 或 `boot_b`，确认设备已解锁并具备 KernelSU / APatch root。
+1. **备份 boot**：保存当前活动槽的 `boot_a` 或 `boot_b`，确认设备已解锁并具备 KernelSU / APatch root。只操作当前活动槽的 `boot_a` 或 `boot_b`，不要刷写其他分区。
 
 2. **刷入 AK3**：优先使用 AutoFDO 包；Kernel Flasher、Recovery 或 AK3 管理器均可。安装器只写当前目标槽，并在写后回读校验。
 
 3. **安装附加模块**：启用支持 ColorOS `my_stock` 的元模块后，刷入 `Pulse-Kernel-Addon-v1.9.4.zip`，重启并打开模块 WebUI。
+
+启动失败时，用备份的 boot 写回当前活动槽；能进入 fastboot 时也可在 fastboot 中只刷回原厂 `boot_a` / `boot_b`。回滚同样只操作活动槽。
 
 刷入后可核对：
 
@@ -125,6 +127,22 @@ AutoFDO 完整 boot SHA-256：
 
 </details>
 
+<details>
+<summary>启动失败时回滚</summary>
+
+把刷前备份的 boot 写回当前活动槽。只操作 `boot_a` / `boot_b`，不要碰 `init_boot`、`vendor_boot` 或其他分区。把下面命令中的备份文件名替换为实际备份：
+
+```sh
+slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
+test -n "$slot" || exit 1
+adb push boot-backup.img /data/local/tmp/ || exit 1
+adb shell "su -c 'dd if=/data/local/tmp/boot-backup.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
+```
+
+如果无法进入系统但能进入 fastboot，可在 fastboot 中只刷回对应活动槽的原厂 boot；进入 Recovery 时也只选择当前活动槽的 `boot_a` / `boot_b` 恢复。
+
+</details>
+
 ## 验收基线
 
 Pulse Stable 1215 已完成发布前检查：
@@ -132,10 +150,12 @@ Pulse Stable 1215 已完成发布前检查：
 | 项目 | 结果 |
 |---|---|
 | 内核构建 | AutoFDO 与 ThinLTO 均构建成功，功能配置一致 |
-| 回收功能 | 逐页、8 页批量、尾批、32 页批量和双向切换均通过回读 |
-| 厂商兼容 | 本次检查的 490 项模块依赖均通过 |
+| 回收功能 | 逐页、8 页批量、尾批和双向切换通过；32 页批量仅为 QEMU 回归项 |
+| 厂商兼容 | 490 项静态模块样本（488 个常规厂商模块 + 同树 `rfkill.ko`、`libarc4.ko`）依赖与 CRC 门禁通过 |
 | 系统兼容 | 原厂关键结构、导出符号和模块 CRC 边界已核对 |
 | 日常稳定性 | 按当前构建和功能检查，理论上可稳定日用 |
+
+交付的 boot 默认逐页同步，可在 Addon 中切换到 8 页同步批量；32 页批量仅作为 QEMU 回归项，不是本版交付上限。
 
 更完整的测试记录、文件哈希和限制说明见 [Pulse Stable 1215 验证](VERIFY-pulse-stable-1215.md)。
 
