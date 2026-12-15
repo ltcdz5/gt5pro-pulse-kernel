@@ -32,13 +32,24 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 > 仅面向 `RMX3888 / SM8650 / ColorOS 17 RMX3888_17.0.0.120(CN01)`。
 > 刷写前备份当前 `boot`，不要在未知固件或其他机型上直接使用。
 
-## 这套内核有什么
+## 特性与补丁
 
-- **日常使用更省心**：默认一页一页处理，不折腾也能直接用；想试批量处理，可以手动切到 8 页。以前那套后台异步队列已经去掉，少一层后台任务。
-- **尽量不影响原厂功能**：按原厂接口补齐兼容，系统服务和厂商模块不容易因为布局变化出问题。
-- **两种版本按需选**：AutoFDO 和 ThinLTO 的功能完全一样，只是编译优化不同；一般先用 AutoFDO，想对照再换 ThinLTO。
-- **配套模块能操作，不只是看数据**：可以切换压缩方式、开关主动回收，也能确认厂商内存策略有没有被正确覆盖。
-- **原有优化没有丢**：F2FS、UFS、网络、CFI/SCS 等原有修复和优化都还在，不是只换了一套内存管理。
+- [x] **精简 Memcomp 执行架构**：默认逐页同步，可选 8 页同步批量，不再依赖后台 worker、异步池和双缓冲。
+- [x] **对齐原厂回收接口**：恢复 `scan_control` 原厂布局，补齐 MGLRU/回收 hook、`isolate_folio` 和 UFS 兼容导出。
+- [x] **ThinLTO / AutoFDO 双构建**：两版使用同一源码和功能配置，只差 `CONFIG_AUTOFDO_CLANG`。
+- [x] **配套 Addon 控制面**：支持逐页/批量切换、算法选择、回收控制权、压力阈值、启停和 Scene 数据显示。
+- [x] **保留存储与稳定性补丁**：F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等修复。
+- [x] **保留网络增强**：BBRv3、TCP Brutal、BetterNet 和 IPv6 NAT 相关配置。
+- [x] **保留安全与模块兼容**：CFI、SCS、PGO/BOLT 构建路线，以及双 OEM 公钥和独立 transport 表。
+
+### 详细说明
+
+- **Memcomp 执行路径**：删除软件 workqueue 异步池、异步请求/异步 KUnit 和不可达的硬件 acomp 池；批量只使用一个共享回收上下文，不再维护 `fill/busy` 和 `flush_work()`。`memcomp_deferred` 缩减到 208 B。
+- **原厂兼容**：`scan_control` 恢复 128 B，`android_vendor_data1` 回到偏移 120；补齐 9 个 MGLRU/回收 hook、`isolate_folio` 和 `ufshcd_dealloc_host`，不修改 `swap_info_struct`，保持厂商模块 CRC 一致。
+- **双构建**：AutoFDO 版使用 ThinLTO + AutoFDO，对照版只关闭 `CONFIG_AUTOFDO_CLANG`；两版 `vmlinux.symvers` 完全一致。
+- **Addon**：可切 Zstd/LZ4、逐页/8 页批量、自动/内核/模块控制权，调整水位、PSI/CPU 阈值和冷却时间，并查看 OSense/Nirvana 状态；Scene 已适配 Memcomp 数据。
+- **存储与稳定性**：F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等原有修复保留。
+- **网络**：BBRv3、TCP Brutal、BetterNet、IPv6 NAT 等增强保留，默认拥塞控制仍为 `cubic`。
 
 ## 架构
 
