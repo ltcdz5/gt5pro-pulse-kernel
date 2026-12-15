@@ -141,26 +141,18 @@ Pulse Stable 1215 已完成发布前检查：
 
 ## Pulse Kernel Addon
 
-Addon 1.9.4 与内核分开安装，提供设备端控制、统计和厂商策略屏蔽。
+Addon 1.9.4 与内核分开安装。它不只是显示器：负责切换压缩执行方式、选择算法、控制主动回收，并确认厂商策略是否真正生效。
 
-<table cellpadding="16">
-<tr>
-<td width="34%" valign="top">
-<img src="assets/addon-webui-pulse-stable-1215.png" alt="Pulse Kernel Addon 1.9.4 WebUI" width="100%">
-<p align="center"><sub>图片数据仅供参考，实际数值以设备为准</sub></p>
-</td>
-<td width="66%" valign="top">
+| 界面 | 实际作用 |
+|---|---|
+| <img src="assets/addon-overview.png" width="220" alt="内存概览与主动回收摘要"> | **内存概览**<br>显示已用/总容量、内存与 CPU PSI，以及主动回收当前由谁控制、累计动作与有效次数、累计释放、累计扫描和运行时间。 |
+| <img src="assets/addon-memcomp.png" width="220" alt="Memcomp 压缩池统计"> | **Memcomp 压缩数据**<br>查看压缩池效率、压缩前数据、压缩后数据和压缩池实际占用；展开后可见回收与错误计数。Scene 已适配 Memcomp 数据显示。 |
+| <img src="assets/addon-controls.png" width="220" alt="执行方式、压缩算法和回收控制权"> | **压缩设置**<br>切换逐页同步/8 页同步批量、Zstd/LZ4 和自动/内核/模块控制权。执行方式即时生效，压缩算法下次重启生效；回收控制权与压缩执行方式相互独立。 |
+| <img src="assets/addon-guard.png" width="220" alt="OSense 与 Nirvana 屏蔽状态"> | **厂商内存管理屏蔽**<br>确认 OSense、Nirvana 两份配置是否真正覆盖成功。覆盖依赖支持 `my_stock` 的元模块；只屏蔽冲突部分，保留必要的交换、相机缓存和后台排名。 |
+| <img src="assets/addon-reclaim.png" width="220" alt="主动回收参数、按钮、趋势图和日志"> | **主动回收控制**<br>调整触发水位、PSI 阈值、单次回收量、冷却时间、CPU 忙闸门和最小 anon；支持启停、立即检查、重启控制器。趋势图同时显示内存占用、内存/CPU PSI 和本次新增动作，回收日志可一键复制。 |
+| <img src="assets/addon-about.png" width="220" alt="内核版本、模块版本和更新检查"> | **关于与更新**<br>分别显示内核版本和 Addon 版本，提供 GitHub、酷安和项目地址链接；检查更新会读取 GitHub Releases，并显示最新发布内容。 |
 
-- **内存概览**：显示已用/总容量、内存与 CPU PSI、主动回收状态和累计结果。
-- **Memcomp**：查看压缩池效率、压缩前后数据和回收计数；Scene 已适配 Memcomp 数据显示。
-- **压缩设置**：切换逐页/8 页批量、Zstd/LZ4 和自动/内核/模块控制权。
-- **厂商屏蔽**：确认 OSense、Nirvana 覆盖是否生效。
-- **主动回收**：调整水位、PSI/CPU 阈值和冷却，启停控制器、立即检查、重启、查看趋势和复制日志。
-- **关于与更新**：显示内核/Addon 版本、作者链接并检查 GitHub Release 更新。
-
-</td>
-</tr>
-</table>
+<sub>图片数据仅供参考，实际数值和可用选项以设备当前状态为准。</sub>
 
 [界面分板块说明](addon-v1.9.4/WEBUI.md) · [Addon 说明](addon-v1.9.4/README.md) · [验证记录](VERIFY-addon-v1.9.4.md) · [模块下载](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse-Kernel-Addon-v1.9.4.zip)
 
