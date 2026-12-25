@@ -213,7 +213,7 @@ Addon 1.9.4 与内核分开安装。它不只是显示器：负责切换压缩�
 - 设备适配参考：[cctv18/oppo_oplus_realme_sm8650](https://github.com/cctv18/oppo_oplus_realme_sm8650) 及 [PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)
 - zsmalloc 直接写入：[Sergey Senozhatsky PATCH v9 14/19](https://lists.openwall.net/linux-kernel/2025/02/27/414)
 - 厂商内存策略屏蔽参考：[嘟嘟斯基（helloklf）](https://github.com/helloklf) 的 Scene Swap Controller
-- Memcomp 监控参考：[ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest)（GPL-2.0）
+- Memcomp 监控参考和个别移植修复：[ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest)（GPL-2.0）
 - AK3 模板：[osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3)
 
 原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
