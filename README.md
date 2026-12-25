@@ -28,9 +28,18 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 
 当前版本：**Pulse Stable 1215**。
 
+> [!NOTE]
+> 最新实验预发布：[Pulse EEVDF · Clang 20 + A720](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse-eevdf-clang20-a720)（供尝鲜与验证，不替代 Stable 1215）。
+
 > [!IMPORTANT]
 > 仅面向 `RMX3888 / SM8650 / ColorOS 17 RMX3888_17.0.0.120(CN01)`。
 > 刷写前备份当前 `boot`，不要在未知固件或其他机型上直接使用。
+
+### 最新预发布变更
+
+- 回移植 EEVDF 调度器，支持启动参数 `pulse.eevdf=0` 回退原生 CFS；默认 tick 模式，`pulse.hrtick=1` 可启用 hrtick。
+- 升级到 Android Clang 20.0.0（r547379），使用 `-mtune=cortex-a720` 与 ThinLTO，无 AutoFDO。
+- 保留 Memcomp 精简同步执行、F2FS 后台 GC nice=19、zsmalloc 实验 A 与 Stable 1215 的存储、网络和兼容修复。
 
 ## 特性与补丁
 
