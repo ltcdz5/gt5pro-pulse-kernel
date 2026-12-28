@@ -29,7 +29,7 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 当前版本：**Pulse Stable 1215**。
 
 > [!NOTE]
-> 最新实验预发布：[Pulse EEVDF · Alioth W2](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse-eevdf-alioth-w2)（供尝鲜与验证，不替代 Stable 1215）。
+> 最新实验预发布：[Pulse EEVDF · Alioth #59](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse-eevdf-alioth-59)（供尝鲜与验证，不替代 Stable 1215）。
 
 > [!IMPORTANT]
 > 仅面向 `RMX3888 / SM8650 / ColorOS 17 RMX3888_17.0.0.120(CN01)`。
@@ -37,10 +37,11 @@ Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
 
 ### 最新预发布变更
 
-- EEVDF 调度核心移植自 `shore0227/Alioth_Kernel`，并在 Pulse 6.1.157 / SM8650 上完成适配与修改。
-- 本地 W2 为唤醒任务提供有界 `vlag` credit，以公平性语义换取更低唤醒尾延迟；本镜像默认全局启用，QEMU 已有对照，真机净收益未证明。
-- 保留内核层自动亮度同值去重：仅对目标面板非零有效同亮度请求在成功后 150 ms 内去重，取消背光突降误拦，不新增定时补发。
-- 使用 Android Clang 20.0.0（r547379）与 ThinLTO，无 AutoFDO；`CONFIG_SCHED_CLASS_EXT=n`，`oplus_bsp_game_opt` 暂不加载。
+- 特别感谢 [shore0227/Alioth_Kernel](https://github.com/shore0227/Alioth_Kernel)。从 W2 #49 起收窄普通唤醒补偿，修正迁移、改权重、时间片与空闲均衡，补齐厂商调度钩子。
+- 引入 Alioth 的 sched_ext、BPF 和 game_opt 实现。进入游戏并保留厂商用户态控制才具备激活条件。未验证实际接管或帧率提升。
+- 调整 Memcomp 批处理、缺页、写回、主动回收与碎片整理。Addon 1.9.9 改进控制器和 WebUI，在匹配的 16 GB .120 固件上调整部分后台清理规则。保留手动清理和系统兜底。
+- 亮度同值去重窗口可调。使用 Android Clang 17.0.2、ThinLTO，无 AutoFDO。公开重编版已做 QEMU 验证，尚未刷机验证。
+- [实验版安装、下载清单与校验值](RELEASE-pulse-eevdf-alioth-59.md) · [源码与许可](SOURCE-pulse-eevdf-alioth-59.md) · [验证范围](VERIFY-pulse-eevdf-alioth-59.md)。下文安装与验收基线仍为 Stable 1215。
 
 ## 特性与补丁
 
