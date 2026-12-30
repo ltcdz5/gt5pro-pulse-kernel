@@ -10,7 +10,7 @@
 ![Android 17](https://img.shields.io/badge/Android-17-3ddc84?style=flat-square&logo=android&logoColor=white)
 ![License](https://img.shields.io/badge/license-GPL--2.0--only-22c55e?style=flat-square)
 
-[下载](#下载) · [安装](#三步安装) · [架构](#架构) · [验证](#验收基线) · [源码](#源码与构建) · [Releases](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
+[下载](#下载) · [安装](#安装与回退) · [验证](#验证与边界) · [源码](#源码与许可) · [Releases](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
 
 </div>
 
@@ -18,210 +18,77 @@
 
 ## 项目简介
 
-Pulse Kernel 是一套面向 **真我 GT5 Pro** 的内核和配套模块。
+Pulse Kernel 面向真我 GT5 Pro（RMX3888 / SM8650），在 Linux 6.1.157 上集成 Memcomp、主动回收、调度优化和配套控制模块。
 
-它主要解决三件事：
+当前正式版：**[Pulse Stable 1231](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse-stable-1231)**，构建号 **#65**。
 
-- **内存压缩更直接**：回移植memcomp，不使用zram。减少后台压缩链路，把需要的工作放回回收请求本身完成。
-- **日常切换更简单**：默认逐页同步，也可以手动切到 8 页批量；不需要额外守护进程。
-- **安装和观察更方便**：配套 Addon 可以切换模式、控制主动回收、查看效果，并处理 ColorOS 内存策略干扰。
-
-当前版本：**Pulse Stable 1215**。
-
-> [!NOTE]
-> 最新实验预发布：[Pulse EEVDF · Alioth #59](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse-eevdf-alioth-59)（供尝鲜与验证，不替代 Stable 1215）。
+- [完整发布说明与校验值](RELEASE-pulse-stable-1231.md)
+- [源码、署名与重建方法](SOURCE-pulse-stable-1231.md)
+- [验证结果与已知边界](VERIFY-pulse-stable-1231.md)
 
 > [!IMPORTANT]
-> 仅面向 `RMX3888 / SM8650 / ColorOS 17 RMX3888_17.0.0.120(CN01)`。
-> 刷写前备份当前 `boot`，不要在未知固件或其他机型上直接使用。复用源码请正确标注署名和许可！！！
+> 已验证组合：**ColorOS 17 `RMX3888_17.0.0.120(CN01)`**。本版仅通过 boot 更新内核，并以内嵌差分替换优化 WALT，不修改 `vendor_boot`。只验证了该固件的原厂 `sched-walt.ko`；原件不匹配会中止模块加载，不能自动回退原件。
+>
+> 刷前请核对固件、备份实际目标槽完整 boot，并确认能自行恢复。不要带修改镜像回锁。
 
-### 最新预发布变更
+## Stable 1231 相比 Stable 1215
 
-- 特别感谢 [shore0227/Alioth_Kernel](https://github.com/shore0227/Alioth_Kernel)。从 W2 #49 起收窄普通唤醒补偿，修正迁移、改权重、时间片与空闲均衡，补齐厂商调度钩子。
-- 引入 Alioth 的 sched_ext、BPF 和 game_opt 实现。进入游戏并保留厂商用户态控制才具备激活条件。未验证实际接管或帧率提升。
-- 调整 Memcomp 批处理、缺页、写回、主动回收与碎片整理。Addon 1.9.9 改进控制器和 WebUI，在匹配的 16 GB .120 固件上调整部分后台清理规则。保留手动清理和系统兜底。
-- 亮度同值去重窗口可调。使用 Android Clang 17.0.2、ThinLTO，无 AutoFDO。公开重编版已做 QEMU 验证，尚未刷机验证。
-- [实验版安装、下载清单与校验值](RELEASE-pulse-eevdf-alioth-59.md) · [源码与许可](SOURCE-pulse-eevdf-alioth-59.md) · [验证范围](VERIFY-pulse-eevdf-alioth-59.md)。下文安装与验收基线仍为 Stable 1215。
+- **Memcomp 与压缩池**：修正 MSB 批处理预算和结算、缺页读回、共享内存及写回失败清理；优化 zsmalloc 无 swap 时的碎片整理。支持逐页同步和 8 页同步批量，可在 Addon 中选择。
+- **主动回收**：优化候选扫描、分段复查、前台保护、冷却与拒绝统计，减少提前清理并改善回收时机。
+- **EEVDF 与调度**：移植 [Alioth_Kernel](https://github.com/shore0227/Alioth_Kernel) 的 EEVDF 适配，修正虚拟时间、权重变更、迁移成本与负载均衡，精简单次选取中的重复计算。尝试优化游戏表现，实际响应依游戏、配置和负载而定。
+- **WALT 与风驰联动**：减少跨统计窗口的重复写入；修正调频缓存、上下限同步及失败重试。通过 Module overlay 在启动时校验原件、还原优化模块并正常加载。保留 WALT 与 SCX 的联动及厂商热控、频限。适配 Alioth 的 `sched_ext`、BPF 和 `game_opt`；风驰实机接管请自行测试。
+- **显示**：BOE ILI7838E 默认在 150 ms 内过滤重复的相同非零亮度请求，可能降低自动亮度调节开销，可设为 0 关闭过滤。
+- **Addon 1.9.11**：完善控制权切换、回滚、卸载恢复和次级小额回收，优化后台策略与 WebUI 窄屏显示，并精简模块简介。没有全局关闭 4010、4012；策略覆盖依赖支持 `my_stock` 的元模块。
+- **编译与配置**：Android Clang 20.0.0 r547379、ThinLTO、全局 O2，无 AutoFDO；启用 RCU lazy，精简部分调试检查。**这些设置涉及安全取舍，详见发布说明。**
 
-## 特性与补丁
-
-- [x] **精简 Memcomp 执行架构**：默认逐页同步，可选 8 页同步批量；软件异步路径已删除。
-- [x] **对齐原厂回收接口**：恢复 `scan_control` 原厂布局，补齐 MGLRU/回收 hook、`isolate_folio` 和 UFS 兼容导出。
-- [x] **ThinLTO / AutoFDO 双构建**：两版使用同一源码和功能配置，只差 `CONFIG_AUTOFDO_CLANG`。
-- [x] **配套 Addon 控制面**：支持逐页/批量切换、算法选择、回收控制权、压力阈值、启停和 Scene 数据显示。
-- [x] **保留存储与稳定性补丁**：F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等修复。
-- [x] **保留网络增强**：BBRv3、TCP Brutal、BetterNet 和 IPv6 NAT 相关配置。
-- [x] **保留安全与模块兼容**：CFI、SCS、双 OEM 公钥和独立 transport 表；PGO/BOLT 仅保留历史构建脚本。
-
-### 详细说明
-
-- **Memcomp 执行路径**：同步批量只使用一个共享回收上下文，不再维护 `fill/busy` 和 `flush_work()`。`memcomp_deferred` 缩减到 208 B。
-- **原厂兼容**：`scan_control` 恢复 128 B，`android_vendor_data1` 回到偏移 120；补齐 9 个 MGLRU/回收 hook、`isolate_folio` 和 `ufshcd_dealloc_host`，不修改 `swap_info_struct`，保持厂商模块 CRC 一致。
-- **双构建**：AutoFDO 版使用 ThinLTO + AutoFDO，对照版只关闭 `CONFIG_AUTOFDO_CLANG`；两版 `vmlinux.symvers` 完全一致。
-- **Addon**：可切 Zstd/LZ4、逐页/8 页批量、自动/内核/模块控制权，调整水位、PSI/CPU 阈值和冷却时间，并查看 OSense/Nirvana 状态；Scene 已适配 Memcomp 数据。
-- **存储与稳定性**：F2FS、UFS、SSG、alarmtimer、PCIe PME、TCP `kfree_rcu` 等原有修复保留。
-- **网络**：BBRv3、TCP Brutal、BetterNet、IPv6 NAT 等增强保留，默认拥塞控制仍为 `cubic`。
-
-## 架构
-
-<img src="assets/memcomp-reclaim-architecture-pulse-stable-1215.svg" alt="Pulse Kernel Memcomp 回收架构" width="100%">
-
-当系统内存开始紧张时，Pulse 会先选择合适的后台应用，再决定怎么压缩和回收：
-
-- **逐页同步**：默认模式，处理最直接，适合日常稳定使用。
-- **8 页同步批量**：一次处理一小批页面，减少重复准备工作；需要在 Addon 中手动切换。
-
-请求结束时，本批数据已经完成压缩和存储。
-
-## Memcomp 6.1 与上游的区别
-
-<details>
-<summary>展开查看移植差异</summary>
-
-上游 [nakixii/memcomp](https://github.com/nakixii/memcomp) 面向 Linux 6.11 / 6.12。Pulse 的 6.1 版本单独维护在
-[ltcdz5/memcomp `port/6.1-sm8650`](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650)。
-
-| 项目 | 上游 | Pulse Stable 1215 |
-|---|---|---|
-| 系统版本 | Linux 6.11 / 6.12 | Linux 6.1.157 |
-| 压缩方式 | 同步或异步压缩器 | 以同步路径为主 |
-| 批量处理 | 前台异步批量，最多 32 页 | 可选 8 页同步批量 |
-| 后台任务 | 由压缩后端驱动 | 不依赖后台软件 worker |
-| 厂商兼容 | 修改 `swap_info_struct` 增加字段 | 使用独立映射表，不改原厂结构体 |
-| Zstd | 1.5.x | 1.6.0，默认负档 |
-
-</details>
+完整逐项变化、安装条件和已知限制以 [发布说明](RELEASE-pulse-stable-1231.md) 为准。
 
 ## 下载
 
+以下链接在正式发布后指向 `pulse-stable-1231`：
+
 | 文件 | 用途 |
 |---|---|
-| [AutoFDO AK3](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse2-AK3-RMX3888-17.0.0.120-pulse-stable-1215-afdo.zip) | **推荐**；ThinLTO + AutoFDO |
-| [ThinLTO AK3](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse2-AK3-RMX3888-17.0.0.120-pulse-stable-1215-thinlto.zip) | 对照构建；只关闭 AutoFDO |
-| [附加模块 1.9.4](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse-Kernel-Addon-v1.9.4.zip) | KernelSU / APatch 控制模块与 WebUI |
-| [完整源码](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/source-pulse-stable-1215.tar.gz) | 内核、厂商源码、配置、profile、补丁和构建脚本 |
-| [校验值](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/SHA256SUMS) | 全部 Release 附件 SHA-256 |
+| [AK3 安装包](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1231/Pulse2-AK3-RMX3888-17.0.0.120-pulse-stable-1231.zip) | 内含完整 boot；沿用已有准刷条件，不自动备份 |
+| [完整 boot](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1231/boot-pulse-stable-1231-full.img) | 手动安装或核对；只写已确认的目标 boot 分区 |
+| [裸 Image](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1231/Image-pulse-stable-1231) | 与 boot 对应，勿直接刷分区 |
+| [Addon 1.9.11](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1231/Pulse-Kernel-Addon-v1.9.11.zip) | 可选控制模块与 WebUI |
+| [对应源码](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1231/source-pulse-stable-1231.tar.gz) | 内核、厂商源码、WALT、Addon、配置和重建脚本 |
+| [SHA256SUMS](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1231/SHA256SUMS) | 全部附件校验值 |
 
-[查看完整 Release](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/tag/pulse-stable-1215)
+## 安装与回退
 
-## 三步安装
+1. 核对机型、固件、附件 SHA-256，备份实际目标槽的原厂完整 boot，确认可以进入 fastboot 恢复。
+2. AK3 和完整 boot 二选一。AK3 需要 root、Android 17、Oplus 平台、RMX3888、可识别槽位及目标内核至少 Linux 6.1.157。未知 boot 摘要仅警告，OTA 状态不明时请勿安装。
+3. 手动安装只把完整 boot 写入已核实的 `boot_a` 或 `boot_b`，不要写 `init_boot`、`vendor_boot`、`vbmeta` 或 super。
+4. 开机后核对 `uname -v` 包含 `#65 SMP PREEMPT`。按需安装 `Pulse-Kernel-Addon-v1.9.11.zip` 并重启；使用厂商策略覆盖前确认元模块提供 `my_stock` 挂载。
 
-1. **备份 boot**：保存当前活动槽的 `boot_a` 或 `boot_b`，确认设备已解锁并具备 KernelSU / APatch root。只操作当前活动槽的 `boot_a` 或 `boot_b`，不要刷写其他分区。
+**回退**：停用或卸载新加模块，恢复实际写入槽位刷前备份的完整 boot。WALT 差分随内核移除，不需要单独刷模块；回退内核不会撤销 Addon 配置。写入或回读失败时不要重启，先恢复备份。
 
-2. **刷入 AK3**：优先使用 AutoFDO 包；Kernel Flasher、Recovery 或 AK3 管理器均可。安装器只写当前目标槽，并在写后回读校验。
+## 验证与边界
 
-3. **安装附加模块**：启用支持 ColorOS `my_stock` 的元模块后，刷入 `Pulse-Kernel-Addon-v1.9.4.zip`，重启并打开模块 WebUI。
+- 同一 #65 完整 boot 已在 RMX3888 `.120` 启动，核验 WALT、BTF、MSB 和内核主动回收；启动初期为 UAG，约两分钟后四域均为 WALT。未做刷后整槽回读。
+- 《崩坏：星穹铁道》两轮记录平均 59.760、59.861 FPS，JANK 为 0、1 次，均无 BigJANK。测试场景和电量未严格配平，不等于稳定收益承诺。
+- QEMU 调度、压缩模式切换、主动回收和打包写回读取通过；核对 15,645 项导出及 7 个厂商模块 1,090 项 CRC。虚拟机结果不替代真机温控、功耗和长期稳定性。
+- 最新 Addon 的控制器核心沿用已审版本，本次仅修正 WebUI 窄屏样式、模块简介及说明，未在真机重新安装验证新包。最新 AK3 只改名称、摘要、说明与内嵌 boot，准刷条件未改。
 
-启动失败时，用备份的 boot 写回当前活动槽；能进入 fastboot 时也可在 fastboot 中只刷回原厂 `boot_a` / `boot_b`。回滚同样只操作活动槽。
+详见 [验证记录](VERIFY-pulse-stable-1231.md)。
 
-刷入后可核对：
+## 源码与许可
 
-```sh
-adb shell uname -v      # 应包含 #95-pulse-stable-1215
-adb shell uname -r      # 6.1.157-android14-11-o-gdb34703cc893
-adb shell getprop sys.boot_completed
-```
-
-<details>
-<summary>手动 dd 安装</summary>
-
-```sh
-slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-test -n "$slot" || exit 1
-adb push boot-pulse2-afdo-pulse-stable-1215-full.img /data/local/tmp/ || exit 1
-adb shell "su -c 'dd if=/data/local/tmp/boot-pulse2-afdo-pulse-stable-1215-full.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
-adb shell "su -c 'sha256sum /dev/block/by-name/boot${slot}'"
-```
-
-AutoFDO 完整 boot SHA-256：
-`8d918edb61609c53636ec2253b706438be82e9950e80176a85385ed17ae4c512`
-
-</details>
-
-<details>
-<summary>启动失败时回滚</summary>
-
-把刷前备份的 boot 写回当前活动槽。只操作 `boot_a` / `boot_b`，不要碰 `init_boot`、`vendor_boot` 或其他分区。把下面命令中的备份文件名替换为实际备份：
-
-```sh
-slot=$(adb shell getprop ro.boot.slot_suffix | tr -d '\r')
-test -n "$slot" || exit 1
-adb push boot-backup.img /data/local/tmp/ || exit 1
-adb shell "su -c 'dd if=/data/local/tmp/boot-backup.img of=/dev/block/by-name/boot${slot} bs=4M conv=fsync'" || exit 1
-```
-
-如果无法进入系统但能进入 fastboot，可在 fastboot 中只刷回对应活动槽的原厂 boot；进入 Recovery 时也只选择当前活动槽的 `boot_a` / `boot_b` 恢复。
-
-</details>
-
-## 验收基线
-
-Pulse Stable 1215 已完成发布前检查：
-
-| 项目 | 结果 |
-|---|---|
-| 内核构建 | AutoFDO 与 ThinLTO 均构建成功，功能配置一致 |
-| 回收功能 | 逐页、8 页批量、尾批和双向切换通过；32 页批量仅为 QEMU 回归项 |
-| 厂商兼容 | 490 项静态模块样本（488 个常规厂商模块 + 同树 `rfkill.ko`、`libarc4.ko`）依赖与 CRC 门禁通过 |
-| 系统兼容 | 原厂关键结构、导出符号和模块 CRC 边界已核对 |
-| 日常稳定性 | 按当前构建和功能检查，理论上可稳定日用 |
-
-交付的 boot 默认逐页同步，可在 Addon 中切换到 8 页同步批量；32 页批量仅作为 QEMU 回归项，不是本版交付上限。
-
-更完整的测试记录、文件哈希和限制说明见 [Pulse Stable 1215 验证](VERIFY-pulse-stable-1215.md)。
-
-## Pulse Kernel Addon
-
-Addon 1.9.4 与内核分开安装。它不只是显示器：负责切换压缩执行方式、选择算法、控制主动回收，并确认厂商策略是否真正生效。
-
-| 界面 | 实际作用 |
-|---|---|
-| <img src="assets/addon-overview.png" width="220" alt="内存概览与主动回收摘要"> | **内存概览**<br>显示已用/总容量、内存与 CPU PSI，以及主动回收当前由谁控制、累计动作与有效次数、累计释放、累计扫描和运行时间。 |
-| <img src="assets/addon-memcomp.png" width="220" alt="Memcomp 压缩池统计"> | **Memcomp 压缩数据**<br>查看压缩池效率、压缩前数据、压缩后数据和压缩池实际占用；展开后可见回收与错误计数。Scene 已适配 Memcomp 数据显示。 |
-| <img src="assets/addon-controls.png" width="220" alt="执行方式、压缩算法和回收控制权"> | **压缩设置**<br>切换逐页同步/8 页同步批量、Zstd/LZ4 和自动/内核/模块控制权。执行方式即时生效，压缩算法下次重启生效；回收控制权与压缩执行方式相互独立。 |
-| <img src="assets/addon-guard.png" width="220" alt="OSense 与 Nirvana 屏蔽状态"> | **厂商内存管理屏蔽**<br>确认 OSense、Nirvana 两份配置是否真正覆盖成功。覆盖依赖支持 `my_stock` 的元模块；只屏蔽冲突部分，保留必要的交换、相机缓存和后台排名。 |
-| <img src="assets/addon-reclaim.png" width="220" alt="主动回收参数、按钮、趋势图和日志"> | **主动回收控制**<br>调整触发水位、PSI 阈值、单次回收量、冷却时间、CPU 忙闸门和最小 anon；支持启停、立即检查、重启控制器。趋势图同时显示内存占用、内存/CPU PSI 和本次新增动作，回收日志可一键复制。 |
-| <img src="assets/addon-about.png" width="220" alt="内核版本、模块版本和更新检查"> | **关于与更新**<br>分别显示内核版本和 Addon 版本，提供 GitHub、酷安和项目地址链接；检查更新会读取 GitHub Releases，并显示最新发布内容。 |
-
-<sub>图片数据仅供参考，实际数值和可用选项以设备当前状态为准。</sub>
-
-[界面分板块说明](addon-v1.9.4/WEBUI.md) · [Addon 说明](addon-v1.9.4/README.md) · [验证记录](VERIFY-addon-v1.9.4.md) · [模块下载](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases/download/pulse-stable-1215/Pulse-Kernel-Addon-v1.9.4.zip)
-
-## 源码与构建
-
-本仓库保留可复现的构建输入、设备适配说明和每个公开版本的验证记录：
-
-- [Pulse Stable 1215 构建输入](source-pulse-stable-1215/README.md)
+- [Stable 1231 源码与重建](SOURCE-pulse-stable-1231.md)
+- [历史 Stable 1215](RELEASE-pulse-stable-1215.md) · [历史预发布 #59](RELEASE-pulse-eevdf-alioth-59.md)
 - [memcomp 6.1 移植 fork](https://github.com/ltcdz5/memcomp/tree/port/6.1-sm8650)
-- [OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md)
-- [Release 说明](RELEASE-pulse-stable-1215.md)
-- [历史资料索引](ARCHIVE.md)
-- [历史版本](https://github.com/ltcdz5/gt5pro-pulse-kernel/releases)
+- [OKI 6.1.157 设备适配经验](OKI-6.1.157-PORTING.md) · [历史资料索引](ARCHIVE.md)
 
-## 兼容性与注意
+特别感谢 [shore0227/Alioth_Kernel](https://github.com/shore0227/Alioth_Kernel) 开源的 EEVDF、sched_ext、BPF 和 game_opt 实现，感谢 [brokestar233](https://github.com/brokestar233/android_kernel_common_oneplus_sm8650) 提供 Module overlay 参考，也感谢 realme、OnePlusOSS、Linux、Android Common Kernel、sched_ext、nakixii/memcomp、[osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3) 及其他上游贡献者。
 
-- 目标设备：`真我gt5pro / RMX3888 / SM8650 / ColorOS 17 .120`。
-- 系统识别用的内核版本号保持不变，避免厂商模块找不到对应内核。
-- zram / zswap 被移除；依赖它们的厂商模块不会加载。
-- 有些内存工具会把压缩页显示成仍驻留，判断实际回收效果应看 RSS、Memcomp 和 Addon 统计。
-- 多个模块提供同名 `my_stock/etc/extension/*.xml` 时可能发生共存冲突。
-- AVB 元数据沿用底包结构；这不代表原厂签名认证。
-- 可能和各种内存优化模块冲突。
-
-## 来源与许可
-
-- 内核基线：[OnePlusOSS SM8635](https://github.com/OnePlusOSS/android_kernel_common_oneplus_sm8635)（GPL-2.0）
-- Memcomp 上游：[nakixii/memcomp](https://github.com/nakixii/memcomp)（GPL-2.0）
-- 设备适配参考：[cctv18/oppo_oplus_realme_sm8650](https://github.com/cctv18/oppo_oplus_realme_sm8650) 及 [PR #85](https://github.com/cctv18/oppo_oplus_realme_sm8650/pull/85)
-- zsmalloc 直接写入：[Sergey Senozhatsky PATCH v9 14/19](https://lists.openwall.net/linux-kernel/2025/02/27/414)
-- 厂商内存策略屏蔽参考：[嘟嘟斯基（helloklf）](https://github.com/helloklf) 的 Scene Swap Controller
-- Memcomp 监控参考和个别移植修复：[ferstar/kernel_manifest](https://github.com/ferstar/kernel_manifest)（GPL-2.0）
-- AK3 模板：[osm0sis/AnyKernel3](https://github.com/osm0sis/AnyKernel3)
-
-原创内核补丁、脚本、模块与文档按 **GPL-2.0-only** 提供，见 [LICENSE](LICENSE) 与 [NOTICE](NOTICE)。
+本版所有移植内容均在仓库及源码包内注明来源和原作者。如果漏标，请通过 Issue 联系补充。Pulse 自有代码按 GPL-2.0-only 提供；第三方保留原署名及各自文件许可。
 
 <div align="center">
 
 **Pulse Kernel · Built for GT5 Pro**
+
+作者：**ltcdz5** · [酷安主页 @天玑1100逆天功耗](https://www.coolapk.com/u/22591431)
 
 </div>
